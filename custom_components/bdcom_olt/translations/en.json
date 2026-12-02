@@ -1,0 +1,65 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Додати OLT BDCOM",
+        "data": {
+          "olt_name": "Назва OLT (напр. Вузол Центр)",
+          "host": "IP-адреса OLT",
+          "ro_community": "SNMP Read-Only (RO) Community",
+          "rw_community": "SNMP Read-Write (RW) Community",
+          "scan_interval": "Періодичність опитування (секунд)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Не вдалося підключитися до OLT (перевірте IP, порт 161 та RO community)"
+    },
+    "abort": {
+      "already_configured": "Цей OLT вже додано"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Керування OLT",
+        "menu_options": {
+          "add_onu": "Додати ONU на цей OLT",
+          "remove_onu": "Видалити ONU з цього OLT",
+          "olt_settings": "Налаштування опитування та SNMP"
+        }
+      },
+      "add_onu": {
+        "title": "Додати ONU на {olt} (підключено: {count})",
+        "data": {
+          "mac": "MAC-адреса ONU",
+          "name": "Назва пристрою (абонент / адреса)",
+          "port_count": "Кількість LAN-портів ONU"
+        }
+      },
+      "remove_onu": {
+        "title": "Видалити ONU",
+        "data": {
+          "onus_to_remove": "Оберіть ONU для видалення"
+        }
+      },
+      "olt_settings": {
+        "title": "Налаштування OLT",
+        "data": {
+          "ro_community": "SNMP Read-Only (RO) Community",
+          "rw_community": "SNMP Read-Write (RW) Community",
+          "scan_interval": "Періодичність опитування (секунд)"
+        }
+      }
+    },
+    "error": {
+      "invalid_mac": "Невірний формат MAC-адреси",
+      "onu_not_found": "ONU з таким MAC не знайдена на цьому OLT",
+      "already_configured": "Ця ONU вже додана на цей OLT",
+      "cannot_connect": "Не вдалося підключитися з новими параметрами SNMP"
+    },
+    "abort": {
+      "no_onus": "На цьому OLT ще немає доданих ONU"
+    }
+  }
+}

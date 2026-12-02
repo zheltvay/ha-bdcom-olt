@@ -1,0 +1,11 @@
+{
+  "domain": "bdcom_olt",
+  "name": "BDCOM OLT Monitor",
+  "codeowners": ["@zheltvay"],
+  "config_flow": true,
+  "documentation": "https://github.com",
+  "issue_tracker": "https://github.com/issues",
+  "iot_class": "local_polling",
+  "requirements": ["pysnmp-lextudio>=6.1.0"],
+  "version": "1.0.0"
+}

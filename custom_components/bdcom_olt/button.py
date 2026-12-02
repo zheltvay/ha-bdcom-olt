@@ -1,0 +1,46 @@
+from homeassistant.components.button import ButtonDeviceClass, ButtonEntity
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from .const import CONF_HOST, CONF_ONUS, CONF_RW_COMMUNITY, DOMAIN
+from .snmp_helper import reboot_onu
+
+
+async def async_setup_entry(hass, entry, async_add_entities):
+    coordinator = hass.data[DOMAIN][entry.entry_id]
+    onus = entry.options.get(CONF_ONUS, [])
+    async_add_entities([BdcomOnuRebootButton(coordinator, entry, onu) for onu in onus])
+
+
+class BdcomOnuRebootButton(CoordinatorEntity, ButtonEntity):
+    _attr_has_entity_name = True
+    _attr_name = "Перезавантажити ONU"
+    _attr_device_class = ButtonDeviceClass.RESTART
+    _attr_icon = "mdi:restart"
+
+    def __init__(self, coordinator, entry, onu):
+        super().__init__(coordinator)
+        self._entry = entry
+        self._onu = onu
+        self._mac = onu["mac"]
+        host = entry.data[CONF_HOST]
+        self._attr_unique_id = f"{self._mac}_reboot"
+        self._attr_device_info = {
+            "identifiers": {(DOMAIN, self._mac)},
+            "via_device": (DOMAIN, f"olt_{host}"),
+            "name": onu["name"],
+            "manufacturer": "BDCOM",
+            "model": f"EPON ONU ({self._mac})",
+        }
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.coordinator.data.get(self._mac, {}).get("online", False)
+
+    async def async_press(self) -> None:
+        rw = self._entry.options.get(CONF_RW_COMMUNITY, self._entry.data[CONF_RW_COMMUNITY])
+        ok = await reboot_onu(
+            self._entry.data[CONF_HOST],
+            rw,
+            self._onu["if_index"],
+        )
+        if ok:
+            await self.coordinator.async_request_refresh()

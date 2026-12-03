@@ -4,6 +4,7 @@ import random
 import re
 from .const import (
     OID_ONU_DEREG_REASON,
+    OID_ONU_DEREG_TIME,
     OID_ONU_IF_STATUS,
     OID_ONU_MAC_TABLE,
     OID_ONU_MAC_TABLE_ALT,
@@ -241,6 +242,22 @@ async def find_onu_indices(
     return {"mac": norm_mac, "if_index": if_index, "bind_index": bind_index, "uni_ports": sorted(uni_ports)}
 
 
+def _parse_dereg_time(item) -> str:
+    _, tag, data = item
+    if tag != 0x04 or not data:
+        return "Немає даних"
+    if len(data) in (8, 11):
+        year = int.from_bytes(data[0:2], "big")
+        month, day, hour, minute, sec = data[2], data[3], data[4], data[5], data[6]
+        if year == 0:
+            return "Немає даних"
+        return f"{year:04d}-{month:02d}-{day:02d} {hour:02d}:{minute:02d}:{sec:02d}"
+    text = data.decode("ascii", errors="ignore").strip()
+    if not text or text.startswith("0000") or text == "N/A":
+        return "Немає даних"
+    return text
+
+
 async def poll_onu_data(host: str, ro_community: str, onu_cfg: dict) -> dict:
     """Точковий GET-запит тільки для однієї ONU з конкретного OLT."""
     if_idx = onu_cfg["if_index"]
@@ -254,7 +271,9 @@ async def poll_onu_data(host: str, ro_community: str, onu_cfg: dict) -> dict:
     if bind_idx:
         oids.append((f"{OID_ONU_STATUS}.{bind_idx}", b"\x05\x00"))
         oids.append((f"{OID_ONU_DEREG_REASON}.{bind_idx}", b"\x05\x00"))
+        oids.append((f"{OID_ONU_DEREG_TIME}.{bind_idx}", b"\x05\x00"))
     else:
+        oids.append((f"{OID_ONU_IF_STATUS}.{if_idx}", b"\x05\x00"))
         oids.append((f"{OID_ONU_IF_STATUS}.{if_idx}", b"\x05\x00"))
         oids.append((f"{OID_ONU_IF_STATUS}.{if_idx}", b"\x05\x00"))
 
@@ -262,8 +281,8 @@ async def poll_onu_data(host: str, ro_community: str, onu_cfg: dict) -> dict:
         oids.append((f"{OID_ONU_UNI_ADMIN}.{if_idx}.{port}", b"\x05\x00"))
 
     res = await _snmp_request(host, ro_community, 0xA0, oids, timeout=2.0, retries=1)
-    if not res or len(res) < 4:
-        return {"online": False, "dereg_reason": 255, "rx_power": None, "lan_ports": {}}
+    if not res or len(res) < 5:
+        return {"online": False, "dereg_reason": 255, "dereg_time": "Немає даних", "rx_power": None, "lan_ports": {}}
 
     def parse_int(item) -> int | None:
         _, tag, data = item
@@ -275,11 +294,12 @@ async def poll_onu_data(host: str, ro_community: str, onu_cfg: dict) -> dict:
     rx_raw = parse_int(res[1])
     llid_status_val = parse_int(res[2]) if bind_idx else None
     reason_val = parse_int(res[3]) if bind_idx else 255
+    dereg_time_str = _parse_dereg_time(res[4]) if bind_idx else "Немає даних"
 
     lan_states = {}
     for idx, port in enumerate(uni_ports):
-        if 4 + idx < len(res):
-            val = parse_int(res[4 + idx])
+        if 5 + idx < len(res):
+            val = parse_int(res[5 + idx])
             lan_states[port] = (val == 1) if val is not None else None
 
     is_online = (llid_status_val == 1) or (if_status_val == 3)
@@ -288,6 +308,7 @@ async def poll_onu_data(host: str, ro_community: str, onu_cfg: dict) -> dict:
     return {
         "online": is_online,
         "dereg_reason": reason_val if reason_val is not None else 255,
+        "dereg_time": dereg_time_str,
         "rx_power": rx_dbm,
         "lan_ports": lan_states,
     }

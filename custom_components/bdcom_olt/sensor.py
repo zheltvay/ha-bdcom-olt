@@ -15,6 +15,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     for onu in onus:
         entities.append(BdcomOnuRxSensor(coordinator, entry, onu))
         entities.append(BdcomOnuDeregSensor(coordinator, entry, onu))
+        entities.append(BdcomOnuDeregTimeSensor(coordinator, entry, onu))
     async_add_entities(entities)
 
 
@@ -62,3 +63,17 @@ class BdcomOnuDeregSensor(BdcomBaseSensor):
     def native_value(self):
         code = self.coordinator.data.get(self._mac, {}).get("dereg_reason", 255)
         return DEREG_REASONS.get(code, f"Невідомо ({code})")
+
+
+class BdcomOnuDeregTimeSensor(BdcomBaseSensor):
+    _attr_name = "Час останнього відключення"
+    _attr_icon = "mdi:clock-alert-outline"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator, entry, onu):
+        super().__init__(coordinator, entry, onu)
+        self._attr_unique_id = f"{self._mac}_dereg_time"
+
+    @property
+    def native_value(self):
+        return self.coordinator.data.get(self._mac, {}).get("dereg_time", "Немає даних")

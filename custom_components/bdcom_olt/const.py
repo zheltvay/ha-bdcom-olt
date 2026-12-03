@@ -20,6 +20,7 @@ OID_ONU_IF_STATUS = "1.3.6.1.4.1.3320.101.10.1.1.26"      # onuStatus.<ifIndex> 
 OID_ONU_REBOOT = "1.3.6.1.4.1.3320.101.10.1.1.29"         # onuReboot.<ifIndex> (1 = reboot)
 OID_ONU_RX_POWER = "1.3.6.1.4.1.3320.101.10.5.1.5"        # opModuleRxPower.<ifIndex> (0.1 dBm)
 OID_ONU_STATUS = "1.3.6.1.4.1.3320.101.11.4.1.5"          # llidOnlineInfoStatus.<port_idx>.<dec_mac>
+OID_ONU_DEREG_TIME = "1.3.6.1.4.1.3320.101.11.1.1.10"     # llidOnuBindLastDeregTime.<port_idx>.<dec_mac>
 OID_ONU_DEREG_REASON = "1.3.6.1.4.1.3320.101.11.1.1.11"   # llidOnuBindLastDeregReason.<port_idx>.<dec_mac>
 OID_ONU_UNI_ADMIN = "1.3.6.1.4.1.3320.101.12.1.1.7"       # onuUniIfAdminStatus.<ifIndex>.<port>
 

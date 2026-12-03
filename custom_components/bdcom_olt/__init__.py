@@ -30,12 +30,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     onus = entry.options.get(CONF_ONUS, [])
 
     dev_reg = dr.async_get(hass)
+    import json
+    from pathlib import Path
+    manifest_path = Path(__file__).parent / "manifest.json"
+    version = json.loads(manifest_path.read_text(encoding="utf-8")).get("version", "1.0.0")
+
     dev_reg.async_get_or_create(
         config_entry_id=entry.entry_id,
         identifiers={(DOMAIN, f"olt_{host}")},
         name=olt_name,
         manufacturer="BDCOM",
         model=f"BDCOM {olt_type.upper()} OLT",
+        sw_version=f"v{version} (встановлено)",
     )
 
     async def async_update_data():

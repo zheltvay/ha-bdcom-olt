@@ -6,14 +6,15 @@
         "data": {
           "olt_name": "Назва OLT (необов'язково — підтягнеться з моделі)",
           "host": "IP-адреса OLT",
+          "port": "Порт SNMP (за замовчуванням 161)",
           "ro_community": "SNMP Read-Only (RO) Community",
           "rw_community": "SNMP Read-Write (RW) Community",
-          "scan_interval": "Періодичність опитування (секунд)"
+          "scan_interval": "Періодичність опитування OLT (секунд)"
         }
       }
     },
     "error": {
-      "cannot_connect": "Не вдалося підключитися до OLT (перевірте IP, порт 161 та RO community)"
+      "cannot_connect": "Не вдалося підключитися до OLT (перевірте IP, порт SNMP та RO community)"
     },
     "abort": {
       "already_configured": "Цей OLT вже додано"
@@ -46,9 +47,10 @@
       "olt_settings": {
         "title": "Налаштування OLT",
         "data": {
+          "port": "Порт SNMP (за замовчуванням 161)",
           "ro_community": "SNMP Read-Only (RO) Community",
           "rw_community": "SNMP Read-Write (RW) Community",
-          "scan_interval": "Періодичність опитування (секунд)"
+          "scan_interval": "Періодичність опитування OLT (секунд)"
         }
       }
     },

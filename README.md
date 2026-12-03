@@ -2,11 +2,11 @@
 
 Home Assistant integration for monitoring and managing EPON/GPON ONUs on BDCOM OLTs via SNMP.
 
-![Home Assistant](https://shields.io)
-![HACS](https://shields.io)
-![License: MIT](https://shields.io)
-![GitHub Release](https://shields.io)
-![SNMP](https://shields.io)
+![Home Assistant](https://img.shields.io/badge/Home%20Assistant-Custom%20Integration-41BDF5?logo=homeassistant&logoColor=white)
+![HACS](https://img.shields.io/badge/HACS-Custom-orange?logo=homeassistantcommunitystore&logoColor=white)
+![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)
+![GitHub Release](https://img.shields.io/github/v/release/zheltvay/ha-bdcom-olt?color=blue)
+![SNMP](https://img.shields.io/badge/Protocol-SNMP%20v2c-lightgrey)
 
 **OLT - ONU Monitor (bdcom)** — асинхронна інтеграція для **Home Assistant**, яка підключається безпосередньо до оптичних лінійних терміналів **BDCOM (EPON та GPON)** по протоколу SNMP v2c без сторонніх бібліотек, автоматично розпізнає модель шасі та надає повний контроль над абонентськими терміналами (ONU) і їхніми LAN-портами.
 

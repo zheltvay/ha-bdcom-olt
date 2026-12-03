@@ -149,7 +149,7 @@ async def _snmp_walk(host: str, community: str, base_oid: str, port: int = 161) 
     curr_oid = base_oid
     prefix = f"{base_oid}."
     for _ in range(4096):
-        res = await _snmp_request(host, community, 0xA1, [(curr_oid, b"\x05\x00", port=port)], timeout=2.5, retries=1)
+        res = await _snmp_request(host, community, 0xA1, [(curr_oid, b"\x05\x00")], timeout=2.5, retries=1, port=port)
         if not res:
             break
         oid, tag, val = res[0]
@@ -188,7 +188,7 @@ def _decode_gpon_sn(raw_bytes: bytes) -> str:
 
 
 async def detect_olt_info(host: str, ro_community: str, port: int = 161) -> dict | None:
-    res = await _snmp_request(host, ro_community, 0xA0, [("1.3.6.1.2.1.1.1.0", b"\x05\x00", port=port)], timeout=2.5, retries=1)
+    res = await _snmp_request(host, ro_community, 0xA0, [("1.3.6.1.2.1.1.1.0", b"\x05\x00")], timeout=2.5, retries=1, port=port)
     if not res:
         _LOGGER.warning("BDCOM OLT %s: no SNMP v2c response", host)
         return None
@@ -225,7 +225,7 @@ async def find_onu_indices(
                 if norm_id == _decode_gpon_sn(raw_bytes):
                     suffix = oid.replace(f"{GPON_BASE}.2.6.1.3.", "")
                     idx_res = await _snmp_request(
-                        host, ro_community, 0xA0, [(f"{GPON_BASE}.2.6.1.6.{suffix}", b"\x05\x00", port=port)]
+                        host, ro_community, 0xA0, [(f"{GPON_BASE}.2.6.1.6.{suffix}", b"\x05\x00")]
                     )
                     if idx_res and idx_res[0][1] == 0x02:
                         if_index = str(int.from_bytes(idx_res[0][2], "big", signed=True))
@@ -419,7 +419,7 @@ async def set_onu_lan_state(
         if olt_type == OLT_TYPE_GPON
         else f"{EPON_BASE}.12.1.1.7.{if_index}.{port_num}"
     )
-    res = await _snmp_request(host, rw_community, 0xA3, [(oid, _ber_int(1 if enable else 2, port=port))], timeout=3.0, retries=1)
+    res = await _snmp_request(host, rw_community, 0xA3, [(oid, _ber_int(1 if enable else 2))], timeout=3.0, retries=1, port=port)
     return res is not None
 
 
@@ -429,5 +429,5 @@ async def reboot_onu(host: str, rw_community: str, if_index: str, olt_type: str 
         if olt_type == OLT_TYPE_GPON
         else f"{EPON_BASE}.10.1.1.29.{if_index}"
     )
-    res = await _snmp_request(host, rw_community, 0xA3, [(oid, _ber_int(1, port=port))], timeout=3.0, retries=1)
+    res = await _snmp_request(host, rw_community, 0xA3, [(oid, _ber_int(1))], timeout=3.0, retries=1, port=port)
     return res is not None

@@ -14,6 +14,10 @@ Home Assistant integration for monitoring and managing EPON/GPON ONUs on BDCOM O
 
 ---
 
+### ⚡ Швидке встановлення в один клік
+
+Натисніть кнопку нижче, щоб автоматично відкрити ваш екземпляр **Home Assistant** та додати репозиторій **OLT - ONU Monitor (bdcom)** у **HACS**:
+
 [![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=zheltvay&repository=ha-bdcom-olt&category=integration)
 
 ---
@@ -58,7 +62,7 @@ Home Assistant integration for monitoring and managing EPON/GPON ONUs on BDCOM O
 
 1. У Home Assistant відкрийте **HACS → Інтеграції**.
 2. Натисніть **три крапки (⋮)** у правому верхньому куті → **Користувацькі репозиторії (Custom repositories)**.
-3. Додайте посилання: `https://github.com` та оберіть категорію **Інтеграція (Integration)**.
+3. Додайте посилання: `https://github.com/zheltvay/ha-bdcom-olt` та оберіть категорію **Інтеграція (Integration)**.
 4. Знайдіть **OLT - ONU Monitor (bdcom)** у списку та натисніть **Завантажити (Download)**.
 5. **Перезавантажте Home Assistant** (*Налаштування → Система → Перезавантажити*).
 
@@ -116,6 +120,11 @@ Home Assistant integration for monitoring and managing EPON/GPON ONUs on BDCOM O
 ## 🔔 Сповіщення та автоматизація (Blueprint)
 
 Під час запуску інтеграція автоматично встановлює готовий шаблон автоматизації у **Налаштування → Автоматизації та сцени → Проєкти** (`BDCOM OLT - Сповіщення про слабкий оптичний сигнал ONU`) із візуальним конструктором дій для надсилання сповіщень у Telegram чи на смартфон.
+
+
+Також ви можете імпортувати або оновити шаблон у будь-який момент в один клік:
+
+[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint pre-filled.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https://raw.://githubusercontent.com)
 
 ---
 

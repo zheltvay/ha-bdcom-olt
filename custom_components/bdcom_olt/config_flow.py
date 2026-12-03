@@ -66,8 +66,6 @@ class BdcomOltConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
 
 
 class BdcomOltOptionsFlow(config_entries.OptionsFlow):
-    def __init__(self):
-
     def _get_effective_settings(self) -> dict:
         return {
             CONF_OLT_NAME: self.config_entry.options.get(

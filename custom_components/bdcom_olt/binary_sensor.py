@@ -69,40 +69,38 @@ class BdcomOnuLowSignalSensor(CoordinatorEntity, BinarySensorEntity):
             return False
         onu_data = self.coordinator.data.get(self._mac, {})
         rx = onu_data.get("rx_power")
-        return bool(onu_data.get("online", False) and rx is not None and rx  blueprints/automation/bdcom_olt/low_signal_alert.yaml
-blueprint:
-  name: BDCOM OLT — Сповіщення про слабкий оптичний сигнал ONU
-  description: >
-    Автоматично надсилає сповіщення на телефон або в месенджер, коли сенсор
-    «Слабкий оптичний сигнал» на обраних ONU переходить у стан «Проблема».
-  domain: automation
-  input:
-    low_signal_sensors:
-      name: Сенсори слабкого сигналу ONU
-      description: Оберіть один або кілька сенсорів «Слабкий оптичний сигнал»
-      selector:
-        entity:
-          multiple: true
-          domain: binary_sensor
-          device_class: problem
-    notify_target:
-      name: Отримувач сповіщення (Телефон / Telegram)
-      description: Сервіс сповіщення (наприклад, notify.mobile_app_iphone або notify.telegram)
-      selector:
-        text:
+        return bool(onu_data.get("online", False) and rx is not None and rx < self._manager.signal_threshold)
 
-trigger:
-  - platform: state
-    entity_id: !input low_signal_sensors
-    from: "off"
-    to: "on"
+    @property
+    def extra_state_attributes(self):
+        return {
+            "rx_power": self.coordinator.data.get(self._mac, {}).get("rx_power"),
+            "threshold": self._manager.signal_threshold,
+            "alert_enabled": self._manager.signal_alert_enabled,
+        }
 
-action:
-  - service: !input notify_target
-    data:
-      title: "⚠️ Слабкий сигнал ONU: {{ device_attr(trigger.entity_id, 'name') }}"
-      message: >
-        На абонентському терміналі {{ device_attr(trigger.entity_id, 'name') }}
-        зафіксовано слабкий оптичний сигнал:
-        {{ state_attr(trigger.entity_id, 'rx_power') }} dBm
-        (встановлений поріг: {{ state_attr(trigger.entity_id, 'threshold') }} dBm).
+
+class BdcomOnuLanLinkSensor(CoordinatorEntity, BinarySensorEntity):
+    _attr_device_class = BinarySensorDeviceClass.PLUG
+    _attr_has_entity_name = True
+    _attr_icon = "mdi:lan-connect"
+
+    def __init__(self, manager, entry, onu, port_num: int):
+        super().__init__(manager.coordinator)
+        host = entry.data[CONF_HOST]
+        self._mac = onu["mac"]
+        self._port_num = port_num
+        self._attr_name = f"Лінк LAN {port_num}"
+        self._attr_unique_id = f"{self._mac}_lan{port_num}_link"
+        self._attr_device_info = {
+            "identifiers": {(DOMAIN, self._mac)},
+            "via_device": (DOMAIN, f"olt_{host}"),
+            "name": onu["name"],
+            "manufacturer": "BDCOM",
+            "model": f"ONU ({self._mac})",
+        }
+
+    @property
+    def is_on(self):
+        links = self.coordinator.data.get(self._mac, {}).get("lan_links", {})
+        return links.get(self._port_num, False)

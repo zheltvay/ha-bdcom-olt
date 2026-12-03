@@ -5,24 +5,26 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.const import EntityCategory, SIGNAL_STRENGTH_DECIBELS_MILLIWATT
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from .const import CONF_HOST, CONF_ONUS, DEREG_REASONS, DOMAIN
+from .const import CONF_HOST, CONF_PORT, CONF_ONUS, DEREG_REASONS, DOMAIN
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    manager = hass.data[DOMAIN][entry.entry_id]
+    coordinator = manager.coordinator
     onus = entry.options.get(CONF_ONUS, [])
     entities = []
     for onu in onus:
-        entities.append(BdcomOnuRxSensor(coordinator, entry, onu))
-        entities.append(BdcomOnuDeregSensor(coordinator, entry, onu))
-        entities.append(BdcomOnuDeregTimeSensor(coordinator, entry, onu))
+        entities.append(BdcomOnuRxSensor(manager, entry, onu))
+        entities.append(BdcomOnuDeregSensor(manager, entry, onu))
+        entities.append(BdcomOnuDeregTimeSensor(manager, entry, onu))
     async_add_entities(entities)
 
 
 class BdcomBaseSensor(CoordinatorEntity, SensorEntity):
     _attr_has_entity_name = True
 
-    def __init__(self, coordinator, entry, onu):
+    def __init__(self, manager, entry, onu):
+        coordinator = manager.coordinator
         super().__init__(coordinator)
         host = entry.data[CONF_HOST]
         self._mac = onu["mac"]
@@ -41,8 +43,9 @@ class BdcomOnuRxSensor(BdcomBaseSensor):
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_native_unit_of_measurement = SIGNAL_STRENGTH_DECIBELS_MILLIWATT
 
-    def __init__(self, coordinator, entry, onu):
-        super().__init__(coordinator, entry, onu)
+    def __init__(self, manager, entry, onu):
+        coordinator = manager.coordinator
+        super().__init__(manager, entry, onu)
         self._attr_unique_id = f"{self._mac}_rx_power"
 
     @property
@@ -55,8 +58,9 @@ class BdcomOnuDeregSensor(BdcomBaseSensor):
     _attr_icon = "mdi:power-plug-off"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    def __init__(self, coordinator, entry, onu):
-        super().__init__(coordinator, entry, onu)
+    def __init__(self, manager, entry, onu):
+        coordinator = manager.coordinator
+        super().__init__(manager, entry, onu)
         self._attr_unique_id = f"{self._mac}_dereg_reason"
 
     @property
@@ -70,8 +74,9 @@ class BdcomOnuDeregTimeSensor(BdcomBaseSensor):
     _attr_icon = "mdi:clock-alert-outline"
     _attr_entity_category = EntityCategory.DIAGNOSTIC
 
-    def __init__(self, coordinator, entry, onu):
-        super().__init__(coordinator, entry, onu)
+    def __init__(self, manager, entry, onu):
+        coordinator = manager.coordinator
+        super().__init__(manager, entry, onu)
         self._attr_unique_id = f"{self._mac}_dereg_time"
 
     @property

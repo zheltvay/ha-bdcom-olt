@@ -1,23 +1,25 @@
 from homeassistant.components.button import ButtonDeviceClass, ButtonEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from .const import CONF_HOST, CONF_OLT_TYPE, CONF_ONUS, CONF_RW_COMMUNITY, DOMAIN, OLT_TYPE_EPON
+from .const import CONF_HOST, CONF_PORT, CONF_OLT_TYPE, CONF_ONUS, CONF_RW_COMMUNITY, DOMAIN, OLT_TYPE_EPON
 from .snmp_helper import reboot_onu
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    coordinator = hass.data[DOMAIN][entry.entry_id]
+    manager = hass.data[DOMAIN][entry.entry_id]
+    coordinator = manager.coordinator
     onus = entry.options.get(CONF_ONUS, [])
     entities = []
     for onu in onus:
-        entities.append(BdcomOnuRefreshButton(coordinator, entry, onu))
-        entities.append(BdcomOnuRebootButton(coordinator, entry, onu))
+        entities.append(BdcomOnuRefreshButton(manager, entry, onu))
+        entities.append(BdcomOnuRebootButton(manager, entry, onu))
     async_add_entities(entities)
 
 
 class BdcomBaseButton(CoordinatorEntity, ButtonEntity):
     _attr_has_entity_name = True
 
-    def __init__(self, coordinator, entry, onu):
+    def __init__(self, manager, entry, onu):
+        coordinator = manager.coordinator
         super().__init__(coordinator)
         self._entry = entry
         self._onu = onu
@@ -36,8 +38,9 @@ class BdcomOnuRefreshButton(BdcomBaseButton):
     _attr_name = "Оновити дані з ONU"
     _attr_icon = "mdi:refresh"
 
-    def __init__(self, coordinator, entry, onu):
-        super().__init__(coordinator, entry, onu)
+    def __init__(self, manager, entry, onu):
+        coordinator = manager.coordinator
+        super().__init__(manager, entry, onu)
         self._attr_unique_id = f"{self._mac}_refresh"
 
     async def async_press(self) -> None:
@@ -49,8 +52,9 @@ class BdcomOnuRebootButton(BdcomBaseButton):
     _attr_device_class = ButtonDeviceClass.RESTART
     _attr_icon = "mdi:restart"
 
-    def __init__(self, coordinator, entry, onu):
-        super().__init__(coordinator, entry, onu)
+    def __init__(self, manager, entry, onu):
+        coordinator = manager.coordinator
+        super().__init__(manager, entry, onu)
         self._attr_unique_id = f"{self._mac}_reboot"
 
     @property

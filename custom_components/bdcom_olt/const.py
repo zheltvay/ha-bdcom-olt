@@ -3,6 +3,7 @@ DOMAIN = "bdcom_olt"
 CONF_HOST = "host"
 CONF_OLT_NAME = "olt_name"
 CONF_OLT_TYPE = "olt_type"
+CONF_OLT_MODEL = "olt_model"
 CONF_RO_COMMUNITY = "ro_community"
 CONF_RW_COMMUNITY = "rw_community"
 CONF_SCAN_INTERVAL = "scan_interval"
@@ -17,7 +18,6 @@ CONF_PORT_COUNT = "port_count"
 
 DEFAULT_SCAN_INTERVAL = 30
 
-# Базові гілки BDCOM: 101 = EPON (P3310B/C/D, P3608B), 10 = GPON (GP3600-08/16)
 EPON_BASE = "1.3.6.1.4.1.3320.101"
 GPON_BASE = "1.3.6.1.4.1.3320.10"
 

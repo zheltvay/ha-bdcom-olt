@@ -2,10 +2,9 @@
   "config": {
     "step": {
       "user": {
-        "title": "Додати OLT BDCOM",
+        "title": "Додати OLT BDCOM (автовизначення моделі)",
         "data": {
-          "olt_name": "Назва OLT (напр. Вузол Центр)",
-          "olt_type": "Тип платформи OLT",
+          "olt_name": "Назва OLT (необов'язково — підтягнеться з моделі)",
           "host": "IP-адреса OLT",
           "ro_community": "SNMP Read-Only (RO) Community",
           "rw_community": "SNMP Read-Write (RW) Community",

@@ -6,6 +6,7 @@ from .const import (
     CONF_HOST,
     CONF_MAC,
     CONF_NAME,
+    CONF_OLT_MODEL,
     CONF_OLT_NAME,
     CONF_OLT_TYPE,
     CONF_ONUS,
@@ -16,9 +17,8 @@ from .const import (
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
     OLT_TYPE_EPON,
-    OLT_TYPE_GPON,
 )
-from .snmp_helper import find_onu_indices, normalize_onu_id, test_olt_connection
+from .snmp_helper import detect_olt_info, find_onu_indices, normalize_onu_id
 
 
 class BdcomOltConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -29,17 +29,21 @@ class BdcomOltConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             host = user_input[CONF_HOST].strip()
             ro = user_input[CONF_RO_COMMUNITY].strip()
-            olt_type = user_input[CONF_OLT_TYPE]
-            olt_name = user_input.get(CONF_OLT_NAME, "").strip() or f"OLT {host}"
 
             await self.async_set_unique_id(host)
             self._abort_if_unique_id_configured()
 
-            if not await test_olt_connection(host, ro):
+            info = await detect_olt_info(host, ro)
+            if not info:
                 errors["base"] = "cannot_connect"
             else:
+                model = info["model"]
+                olt_type = info["olt_type"]
+                olt_name = user_input.get(CONF_OLT_NAME, "").strip() or f"BDCOM {model} ({host})"
+
                 data = {
                     CONF_OLT_NAME: olt_name,
+                    CONF_OLT_MODEL: model,
                     CONF_OLT_TYPE: olt_type,
                     CONF_HOST: host,
                     CONF_RO_COMMUNITY: ro,
@@ -51,14 +55,9 @@ class BdcomOltConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 }
                 return self.async_create_entry(title=olt_name, data=data, options=options)
 
-        olt_types = {
-            OLT_TYPE_EPON: "EPON (P3310B / P3310C / P3310D / P3608B)",
-            OLT_TYPE_GPON: "GPON (GP3600-08 / GP3600-16)",
-        }
         schema = vol.Schema(
             {
                 vol.Optional(CONF_OLT_NAME): str,
-                vol.Required(CONF_OLT_TYPE, default=OLT_TYPE_EPON): vol.In(olt_types),
                 vol.Required(CONF_HOST): str,
                 vol.Required(CONF_RO_COMMUNITY, default="public"): str,
                 vol.Required(CONF_RW_COMMUNITY, default="private"): str,
@@ -81,6 +80,7 @@ class BdcomOltOptionsFlow(config_entries.OptionsFlow):
             CONF_OLT_NAME: self.config_entry.options.get(
                 CONF_OLT_NAME, self.config_entry.data.get(CONF_OLT_NAME, self.config_entry.title)
             ),
+            CONF_OLT_MODEL: self.config_entry.data.get(CONF_OLT_MODEL, "OLT"),
             CONF_OLT_TYPE: self.config_entry.data.get(CONF_OLT_TYPE, OLT_TYPE_EPON),
             CONF_HOST: self.config_entry.data[CONF_HOST],
             CONF_RO_COMMUNITY: self.config_entry.options.get(
@@ -118,7 +118,12 @@ class BdcomOltOptionsFlow(config_entries.OptionsFlow):
                     errors["base"] = "already_configured"
                 else:
                     found = await find_onu_indices(
-                        cfg[CONF_HOST], cfg[CONF_RO_COMMUNITY], norm_id, forced_ports, olt_type
+                        cfg[CONF_HOST],
+                        cfg[CONF_RO_COMMUNITY],
+                        norm_id,
+                        forced_ports,
+                        olt_type,
+                        cfg[CONF_OLT_MODEL],
                     )
                     if not found:
                         errors["base"] = "onu_not_found"
@@ -149,7 +154,7 @@ class BdcomOltOptionsFlow(config_entries.OptionsFlow):
             data_schema=schema,
             errors=errors,
             description_placeholders={
-                "olt": cfg[CONF_OLT_NAME],
+                "olt": f"{cfg[CONF_OLT_NAME]} [{cfg[CONF_OLT_MODEL]}]",
                 "count": str(len(current_onus)),
             },
         )
@@ -187,7 +192,7 @@ class BdcomOltOptionsFlow(config_entries.OptionsFlow):
 
         if user_input is not None:
             ro = user_input[CONF_RO_COMMUNITY].strip()
-            if not await test_olt_connection(cfg[CONF_HOST], ro):
+            if not await detect_olt_info(cfg[CONF_HOST], ro):
                 errors["base"] = "cannot_connect"
             else:
                 new_options = dict(self.config_entry.options)

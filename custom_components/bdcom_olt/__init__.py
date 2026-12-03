@@ -1,11 +1,14 @@
 from datetime import timedelta
+import json
 import logging
+from pathlib import Path
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from .const import (
     CONF_HOST,
+    CONF_OLT_MODEL,
     CONF_OLT_NAME,
     CONF_OLT_TYPE,
     CONF_ONUS,
@@ -25,22 +28,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     host = entry.data[CONF_HOST]
     olt_name = entry.data.get(CONF_OLT_NAME, f"OLT {host}")
     olt_type = entry.data.get(CONF_OLT_TYPE, OLT_TYPE_EPON)
+    olt_model = entry.data.get(CONF_OLT_MODEL, f"{olt_type.upper()} OLT")
     ro = entry.options.get(CONF_RO_COMMUNITY, entry.data[CONF_RO_COMMUNITY])
     scan_interval = entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
     onus = entry.options.get(CONF_ONUS, [])
 
-    dev_reg = dr.async_get(hass)
-    import json
-    from pathlib import Path
     manifest_path = Path(__file__).parent / "manifest.json"
-    version = json.loads(manifest_path.read_text(encoding="utf-8")).get("version", "1.0.0")
+    version = json.loads(manifest_path.read_text(encoding="utf-8")).get("version", "1.5.2")
 
+    dev_reg = dr.async_get(hass)
     dev_reg.async_get_or_create(
         config_entry_id=entry.entry_id,
         identifiers={(DOMAIN, f"olt_{host}")},
         name=olt_name,
         manufacturer="BDCOM",
-        model=f"BDCOM {olt_type.upper()} OLT",
+        model=f"BDCOM {olt_model} ({olt_type.upper()})",
         sw_version=f"v{version} (встановлено)",
     )
 

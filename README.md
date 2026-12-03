@@ -1,4 +1,4 @@
-# BDCOM OLT Monitor: Home Assistant Custom Integration
+# Home Assistant integration for monitoring and managing EPON/GPON ONUs on BDCOM OLTs via SNMP
 
 ![Home Assistant](https://shields.io)
 ![HACS](https://shields.io)

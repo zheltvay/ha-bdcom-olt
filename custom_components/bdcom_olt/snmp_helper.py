@@ -12,6 +12,7 @@ from .const import (
     OID_ONU_RX_POWER,
     OID_ONU_STATUS,
     OID_ONU_UNI_ADMIN,
+    OID_ONU_UNI_OPER,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -279,10 +280,11 @@ async def poll_onu_data(host: str, ro_community: str, onu_cfg: dict) -> dict:
 
     for port in uni_ports:
         oids.append((f"{OID_ONU_UNI_ADMIN}.{if_idx}.{port}", b"\x05\x00"))
+        oids.append((f"{OID_ONU_UNI_OPER}.{if_idx}.{port}", b"\x05\x00"))
 
     res = await _snmp_request(host, ro_community, 0xA0, oids, timeout=2.0, retries=1)
     if not res or len(res) < 5:
-        return {"online": False, "dereg_reason": 255, "dereg_time": "Немає даних", "rx_power": None, "lan_ports": {}}
+        return {"online": False, "dereg_reason": 255, "dereg_time": "Немає даних", "rx_power": None, "lan_ports": {}, "lan_links": {}}
 
     def parse_int(item) -> int | None:
         _, tag, data = item
@@ -296,13 +298,19 @@ async def poll_onu_data(host: str, ro_community: str, onu_cfg: dict) -> dict:
     reason_val = parse_int(res[3]) if bind_idx else 255
     dereg_time_str = _parse_dereg_time(res[4]) if bind_idx else "Немає даних"
 
-    lan_states = {}
-    for idx, port in enumerate(uni_ports):
-        if 5 + idx < len(res):
-            val = parse_int(res[5 + idx])
-            lan_states[port] = (val == 1) if val is not None else None
-
     is_online = (llid_status_val == 1) or (if_status_val == 3)
+
+    lan_states = {}
+    lan_links = {}
+    for idx, port in enumerate(uni_ports):
+        base_pos = 5 + idx * 2
+        if base_pos < len(res):
+            adm_val = parse_int(res[base_pos])
+            lan_states[port] = (adm_val == 1) if adm_val is not None else None
+        if base_pos + 1 < len(res):
+            oper_val = parse_int(res[base_pos + 1])
+            lan_links[port] = (is_online and oper_val == 1) if oper_val is not None else False
+
     rx_dbm = round(rx_raw / 10.0, 1) if (is_online and rx_raw is not None and rx_raw != 0) else None
 
     return {
@@ -311,6 +319,7 @@ async def poll_onu_data(host: str, ro_community: str, onu_cfg: dict) -> dict:
         "dereg_time": dereg_time_str,
         "rx_power": rx_dbm,
         "lan_ports": lan_states,
+        "lan_links": lan_links,
     }
 
 

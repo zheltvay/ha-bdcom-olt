@@ -23,6 +23,7 @@ OID_ONU_STATUS = "1.3.6.1.4.1.3320.101.11.4.1.5"          # llidOnlineInfoStatus
 OID_ONU_DEREG_TIME = "1.3.6.1.4.1.3320.101.11.1.1.10"     # llidOnuBindLastDeregTime.<port_idx>.<dec_mac>
 OID_ONU_DEREG_REASON = "1.3.6.1.4.1.3320.101.11.1.1.11"   # llidOnuBindLastDeregReason.<port_idx>.<dec_mac>
 OID_ONU_UNI_ADMIN = "1.3.6.1.4.1.3320.101.12.1.1.7"       # onuUniIfAdminStatus.<ifIndex>.<port>
+OID_ONU_UNI_OPER = "1.3.6.1.4.1.3320.101.12.1.1.8"        # onuUniIfOperStatus.<ifIndex>.<port> (1=up, 2=down)       # onuUniIfAdminStatus.<ifIndex>.<port>
 
 DEREG_REASONS = {
     2: "Штатно (Normal)",

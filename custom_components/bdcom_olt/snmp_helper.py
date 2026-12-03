@@ -325,9 +325,9 @@ async def poll_onu_data(host: str, ro_community: str, onu_cfg: dict, default_olt
             (f"{GPON_BASE}.3.1.1.25.{if_idx}", b"\x05\x00"),
             (f"{GPON_BASE}.3.1.1.47.{if_idx}", b"\x05\x00"),
         ]
-        for port in uni_ports:
-            oids.append((f"{GPON_BASE}.4.1.1.7.{if_idx}.{port}", b"\x05\x00"))
-            oids.append((f"{GPON_BASE}.4.5.1.13.{if_idx}.{port}", b"\x05\x00"))
+        for u_port in uni_ports:
+            oids.append((f"{GPON_BASE}.4.1.1.7.{if_idx}.{u_port}", b"\x05\x00"))
+            oids.append((f"{GPON_BASE}.4.5.1.13.{if_idx}.{u_port}", b"\x05\x00"))
 
         res = await _snmp_request(host, ro_community, 0xA0, oids, timeout=2.0, retries=1, port=port)
         if not res or len(res) < 4:
@@ -340,14 +340,14 @@ async def poll_onu_data(host: str, ro_community: str, onu_cfg: dict, default_olt
 
         lan_states = {}
         lan_links = {}
-        for idx, port in enumerate(uni_ports):
+        for idx, u_port in enumerate(uni_ports):
             base_pos = 4 + idx * 2
             if base_pos < len(res):
                 adm_val = parse_int(res[base_pos])
-                lan_states[port] = (adm_val == 1) if adm_val is not None else None
+                lan_states[u_port] = (adm_val == 1) if adm_val is not None else None
             if base_pos + 1 < len(res):
                 oper_val = parse_int(res[base_pos + 1])
-                lan_links[port] = (is_online and oper_val is not None and 0 < oper_val < 255)
+                lan_links[u_port] = (is_online and oper_val is not None and 0 < oper_val < 255)
 
         rx_dbm = round(rx_raw / 10.0, 1) if (is_online and rx_raw is not None and rx_raw != 0) else None
         return {
@@ -372,9 +372,9 @@ async def poll_onu_data(host: str, ro_community: str, onu_cfg: dict, default_olt
         oids.append((f"{EPON_BASE}.11.1.1.11.{if_idx}", b"\x05\x00"))
         oids.append((f"{EPON_BASE}.11.1.1.10.{if_idx}", b"\x05\x00"))
 
-    for port in uni_ports:
-        oids.append((f"{EPON_BASE}.12.1.1.7.{if_idx}.{port}", b"\x05\x00"))
-        oids.append((f"{EPON_BASE}.12.1.1.8.{if_idx}.{port}", b"\x05\x00"))
+    for u_port in uni_ports:
+        oids.append((f"{EPON_BASE}.12.1.1.7.{if_idx}.{u_port}", b"\x05\x00"))
+        oids.append((f"{EPON_BASE}.12.1.1.8.{if_idx}.{u_port}", b"\x05\x00"))
 
     res = await _snmp_request(host, ro_community, 0xA0, oids, timeout=2.0, retries=1, port=port)
     if not res or len(res) < 5:
@@ -390,14 +390,14 @@ async def poll_onu_data(host: str, ro_community: str, onu_cfg: dict, default_olt
 
     lan_states = {}
     lan_links = {}
-    for idx, port in enumerate(uni_ports):
+    for idx, u_port in enumerate(uni_ports):
         base_pos = 5 + idx * 2
         if base_pos < len(res):
             adm_val = parse_int(res[base_pos])
-            lan_states[port] = (adm_val == 1) if adm_val is not None else None
+            lan_states[u_port] = (adm_val == 1) if adm_val is not None else None
         if base_pos + 1 < len(res):
             oper_val = parse_int(res[base_pos + 1])
-            lan_links[port] = (is_online and oper_val == 1) if oper_val is not None else False
+            lan_links[u_port] = (is_online and oper_val == 1) if oper_val is not None else False
 
     rx_dbm = round(rx_raw / 10.0, 1) if (is_online and rx_raw is not None and rx_raw != 0) else None
 

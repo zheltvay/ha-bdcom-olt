@@ -155,7 +155,7 @@ async def _snmp_walk(host: str, community: str, base_oid: str) -> list[tuple[str
     results = []
     curr_oid = base_oid
     prefix = f"{base_oid}."
-    for _ in range(512):
+    for _ in range(4096):
         res = await _snmp_request(host, community, 0xA1, [(curr_oid, b"\x05\x00")], timeout=2.5, retries=1)
         if not res:
             break
@@ -197,11 +197,17 @@ async def find_onu_indices(
 
     if_index = None
     for oid, _, raw_bytes in await _snmp_walk(host, ro_community, OID_ONU_MAC_TABLE):
+        found_mac = None
         if len(raw_bytes) == 6:
             found_mac = ":".join(f"{b:02x}" for b in raw_bytes)
-            if found_mac == norm_mac:
-                if_index = oid.split(".")[-1]
-                break
+        else:
+            try:
+                found_mac = normalize_mac(raw_bytes.decode("ascii", errors="ignore"))
+            except ValueError:
+                pass
+        if found_mac == norm_mac:
+            if_index = oid.split(".")[-1]
+            break
 
     if not if_index:
         return None

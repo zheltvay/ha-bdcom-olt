@@ -1,25 +1,7 @@
 import asyncio
 import logging
+import random
 import re
-import sys
-import types
-
-if "pyasn1.compat.octets" not in sys.modules:
-    try:
-        import pyasn1.compat.octets  # noqa: F401
-    except ImportError:
-        import pyasn1.compat as _pyasn1_compat
-        _octets = types.ModuleType("pyasn1.compat.octets")
-        _octets.ints2octs = bytes
-        _octets.octs2ints = list
-        _octets.str2octs = lambda s: s.encode("iso-8859-1")
-        _octets.octs2str = lambda s: s.decode("iso-8859-1")
-        _octets.isOctetsType = lambda s: isinstance(s, bytes)
-        _octets.isStringType = lambda s: isinstance(s, str)
-        _octets.null = b""
-        _pyasn1_compat.octets = _octets
-        sys.modules["pyasn1.compat.octets"] = _octets
-
 from .const import (
     OID_ONU_DEREG_REASON,
     OID_ONU_MAC_TABLE,
@@ -32,51 +14,157 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 
-def _get_snmp_api():
-    try:
-        from pysnmp.hlapi.v3arch.asyncio import (
-            CommunityData,
-            ContextData,
-            Integer,
-            ObjectIdentity,
-            ObjectType,
-            SnmpEngine,
-            UdpTransportTarget,
-            get_cmd,
-            next_cmd,
-            set_cmd,
-        )
-        return True, (
-            CommunityData, ContextData, Integer, ObjectIdentity, ObjectType,
-            SnmpEngine, UdpTransportTarget, get_cmd, next_cmd, set_cmd,
-        )
-    except ImportError:
-        from pysnmp.hlapi.asyncio import (
-            CommunityData,
-            ContextData,
-            Integer,
-            ObjectIdentity,
-            ObjectType,
-            SnmpEngine,
-            UdpTransportTarget,
-            getCmd,
-            nextCmd,
-            setCmd,
-        )
-        return False, (
-            CommunityData, ContextData, Integer, ObjectIdentity, ObjectType,
-            SnmpEngine, UdpTransportTarget, getCmd, nextCmd, setCmd,
-        )
+def _ber_len(length: int) -> bytes:
+    if length < 0x80:
+        return bytes([length])
+    out = length.to_bytes((length.bit_length() + 7) // 8, "big")
+    return bytes([0x80 | len(out)]) + out
 
 
-async def _create_engine_and_target(SnmpEngine, UdpTransportTarget, is_v7: bool, host: str, timeout: float, retries: int):
-    loop = asyncio.get_running_loop()
-    engine = await loop.run_in_executor(None, SnmpEngine)
-    if is_v7:
-        target = await UdpTransportTarget.create((host, 161), timeout=timeout, retries=retries)
+def _ber_tlv(tag: int, val: bytes) -> bytes:
+    return bytes([tag]) + _ber_len(len(val)) + val
+
+
+def _ber_int(val: int) -> bytes:
+    if val == 0:
+        return _ber_tlv(0x02, b"\x00")
+    length = (val.bit_length() + 8) // 8
+    return _ber_tlv(0x02, val.to_bytes(length, "big", signed=True))
+
+
+def _ber_oid(oid_str: str) -> bytes:
+    parts = [int(x) for x in oid_str.strip(".").split(".")]
+    out = bytearray([40 * parts[0] + parts[1]])
+    for p in parts[2:]:
+        if p == 0:
+            out.append(0)
+        else:
+            chunks = []
+            while p > 0:
+                chunks.append(p & 0x7F)
+                p >>= 7
+            for i in range(len(chunks) - 1, -1, -1):
+                out.append(chunks[i] | (0x80 if i > 0 else 0))
+    return _ber_tlv(0x06, bytes(out))
+
+
+def _build_snmp_packet(community: str, pdu_type: int, req_id: int, varbinds: list[tuple[str, bytes]]) -> bytes:
+    vb_bytes = b""
+    for oid, val_encoded in varbinds:
+        vb_bytes += _ber_tlv(0x30, _ber_oid(oid) + val_encoded)
+    pdu = _ber_tlv(
+        pdu_type,
+        _ber_int(req_id) + _ber_int(0) + _ber_int(0) + _ber_tlv(0x30, vb_bytes),
+    )
+    msg = _ber_int(1) + _ber_tlv(0x04, community.encode("utf-8")) + pdu
+    return _ber_tlv(0x30, msg)
+
+
+def _read_tlv(buf: bytes, pos: int) -> tuple[int, bytes, int]:
+    tag = buf[pos]
+    pos += 1
+    first = buf[pos]
+    pos += 1
+    if first < 0x80:
+        length = first
     else:
-        target = UdpTransportTarget((host, 161), timeout=timeout, retries=retries)
-    return engine, target
+        num_bytes = first & 0x7F
+        length = int.from_bytes(buf[pos : pos + num_bytes], "big")
+        pos += num_bytes
+    return tag, buf[pos : pos + length], pos + length
+
+
+def _decode_oid(data: bytes) -> str:
+    parts = [data[0] // 40, data[0] % 40]
+    val = 0
+    for b in data[1:]:
+        val = (val << 7) | (b & 0x7F)
+        if not (b & 0x80):
+            parts.append(val)
+            val = 0
+    return ".".join(str(x) for x in parts)
+
+
+def _parse_snmp_response(packet: bytes) -> tuple[int, int, list[tuple[str, int, bytes]]]:
+    _, msg_body, _ = _read_tlv(packet, 0)
+    _, _, pos = _read_tlv(msg_body, 0)  # version
+    _, _, pos = _read_tlv(msg_body, pos)  # community
+    _, pdu_body, _ = _read_tlv(msg_body, pos)  # GetResponse PDU (0xA2)
+    _, req_b, pos = _read_tlv(pdu_body, 0)
+    _, err_b, pos = _read_tlv(pdu_body, pos)
+    _, _, pos = _read_tlv(pdu_body, pos)  # error-index
+    _, vbl_body, _ = _read_tlv(pdu_body, pos)
+
+    req_id = int.from_bytes(req_b, "big", signed=True)
+    err_status = int.from_bytes(err_b, "big", signed=True)
+    results = []
+    vpos = 0
+    while vpos < len(vbl_body):
+        _, seq_body, vpos = _read_tlv(vbl_body, vpos)
+        _, oid_b, spos = _read_tlv(seq_body, 0)
+        vtag, vdata, _ = _read_tlv(seq_body, spos)
+        results.append((_decode_oid(oid_b), vtag, vdata))
+    return req_id, err_status, results
+
+
+class _SnmpUdpProtocol(asyncio.DatagramProtocol):
+    def __init__(self, future: asyncio.Future):
+        self.future = future
+
+    def datagram_received(self, data: bytes, addr):
+        if not self.future.done():
+            self.future.set_result(data)
+
+    def error_received(self, exc):
+        if not self.future.done():
+            self.future.set_exception(exc)
+
+
+async def _snmp_request(
+    host: str,
+    community: str,
+    pdu_type: int,
+    varbinds: list[tuple[str, bytes]],
+    timeout: float = 2.5,
+    retries: int = 1,
+) -> list[tuple[str, int, bytes]] | None:
+    loop = asyncio.get_running_loop()
+    for _ in range(retries + 1):
+        req_id = random.randint(1, 0x7FFFFFFF)
+        pkt = _build_snmp_packet(community, pdu_type, req_id, varbinds)
+        fut = loop.create_future()
+        transport, _ = await loop.create_datagram_endpoint(
+            lambda: _SnmpUdpProtocol(fut), remote_addr=(host, 161)
+        )
+        try:
+            transport.sendto(pkt)
+            resp = await asyncio.wait_for(fut, timeout=timeout)
+            r_id, err_status, results = _parse_snmp_response(resp)
+            if r_id == req_id and err_status == 0:
+                return results
+            if r_id == req_id and err_status != 0:
+                return None
+        except Exception:
+            pass
+        finally:
+            transport.close()
+    return None
+
+
+async def _snmp_walk(host: str, community: str, base_oid: str) -> list[tuple[str, int, bytes]]:
+    results = []
+    curr_oid = base_oid
+    prefix = f"{base_oid}."
+    for _ in range(512):
+        res = await _snmp_request(host, community, 0xA1, [(curr_oid, b"\x05\x00")], timeout=2.5, retries=1)
+        if not res:
+            break
+        oid, tag, val = res[0]
+        if tag in (0x80, 0x81, 0x82) or not oid.startswith(prefix) or oid == curr_oid:
+            break
+        results.append((oid, tag, val))
+        curr_oid = oid
+    return results
 
 
 def normalize_mac(mac_str: str) -> str:
@@ -92,65 +180,36 @@ def mac_to_decimal_oid(mac_str: str) -> str:
 
 
 async def test_olt_connection(host: str, ro_community: str) -> bool:
-    try:
-        is_v7, api = _get_snmp_api()
-        CommunityData, ContextData, _, ObjectIdentity, ObjectType, SnmpEngine, UdpTransportTarget, get_cmd, _, _ = api
-        engine, target = await _create_engine_and_target(SnmpEngine, UdpTransportTarget, is_v7, host, 3.0, 1)
-        auth = CommunityData(ro_community, mpModel=1)
-        err_ind, err_stat, _, _ = await get_cmd(
-            engine, auth, target, ContextData(), ObjectType(ObjectIdentity("1.3.6.1.2.1.1.1.0"))
-        )
-        if err_ind or err_stat:
-            _LOGGER.warning("BDCOM OLT %s SNMP test failed: err_ind=%s, err_stat=%s", host, err_ind, err_stat)
-            return False
-        return True
-    except Exception as err:
-        _LOGGER.exception("BDCOM OLT %s SNMP connection exception: %s", host, err)
+    """Перевіряє доступність OLT по SNMP v2c (sysDescr)."""
+    res = await _snmp_request(host, ro_community, 0xA0, [("1.3.6.1.2.1.1.1.0", b"\x05\x00")], timeout=2.5, retries=1)
+    if not res:
+        _LOGGER.warning("BDCOM OLT %s: no SNMP v2c response (check IP, UDP/161 or RO community)", host)
         return False
+    return True
 
 
 async def find_onu_indices(
     host: str, ro_community: str, target_mac: str, forced_ports: int = 0
 ) -> dict | None:
-    is_v7, api = _get_snmp_api()
-    CommunityData, ContextData, _, ObjectIdentity, ObjectType, SnmpEngine, UdpTransportTarget, _, next_cmd, _ = api
-
+    """Шукає ONU по MAC, знаходить індекси та визначає кількість LAN-портів (1-4)."""
     norm_mac = normalize_mac(target_mac)
     dec_mac_suffix = mac_to_decimal_oid(norm_mac)
-    engine, target = await _create_engine_and_target(SnmpEngine, UdpTransportTarget, is_v7, host, 3.0, 2)
-    auth = CommunityData(ro_community, mpModel=1)
 
     if_index = None
-    async for errorIndication, errorStatus, _, varBinds in next_cmd(
-        engine, auth, target, ContextData(), ObjectType(ObjectIdentity(OID_ONU_MAC_TABLE)), lexicographicMode=False
-    ):
-        if errorIndication or errorStatus:
-            break
-        for oid, val in varBinds:
-            raw_bytes = val.asOctets()
-            if len(raw_bytes) == 6:
-                found_mac = ":".join(f"{b:02x}" for b in raw_bytes)
-                if found_mac == norm_mac:
-                    if_index = str(oid).split(".")[-1]
-                    break
-        if if_index:
-            break
+    for oid, _, raw_bytes in await _snmp_walk(host, ro_community, OID_ONU_MAC_TABLE):
+        if len(raw_bytes) == 6:
+            found_mac = ":".join(f"{b:02x}" for b in raw_bytes)
+            if found_mac == norm_mac:
+                if_index = oid.split(".")[-1]
+                break
 
     if not if_index:
         return None
 
     bind_index = None
-    async for errorIndication, errorStatus, _, varBinds in next_cmd(
-        engine, auth, target, ContextData(), ObjectType(ObjectIdentity(OID_ONU_STATUS)), lexicographicMode=False
-    ):
-        if errorIndication or errorStatus:
-            break
-        for oid, _ in varBinds:
-            oid_str = str(oid)
-            if oid_str.endswith(f".{dec_mac_suffix}"):
-                bind_index = oid_str.replace(f"{OID_ONU_STATUS}.", "")
-                break
-        if bind_index:
+    for oid, _, _ in await _snmp_walk(host, ro_community, OID_ONU_STATUS):
+        if oid.endswith(f".{dec_mac_suffix}"):
+            bind_index = oid.replace(f"{OID_ONU_STATUS}.", "")
             break
 
     if not bind_index:
@@ -160,15 +219,8 @@ async def find_onu_indices(
         uni_ports = list(range(1, forced_ports + 1))
     else:
         uni_ports = []
-        uni_prefix = f"{OID_ONU_UNI_ADMIN}.{if_index}"
-        async for errorIndication, errorStatus, _, varBinds in next_cmd(
-            engine, auth, target, ContextData(), ObjectType(ObjectIdentity(uni_prefix)), lexicographicMode=False
-        ):
-            if errorIndication or errorStatus:
-                break
-            for oid, _ in varBinds:
-                port_num = int(str(oid).split(".")[-1])
-                uni_ports.append(port_num)
+        for oid, _, _ in await _snmp_walk(host, ro_community, f"{OID_ONU_UNI_ADMIN}.{if_index}"):
+            uni_ports.append(int(oid.split(".")[-1]))
         if not uni_ports:
             uni_ports = [1]
 
@@ -176,43 +228,38 @@ async def find_onu_indices(
 
 
 async def poll_onu_data(host: str, ro_community: str, onu_cfg: dict) -> dict:
-    is_v7, api = _get_snmp_api()
-    CommunityData, ContextData, _, ObjectIdentity, ObjectType, SnmpEngine, UdpTransportTarget, get_cmd, _, _ = api
-
-    engine, target = await _create_engine_and_target(SnmpEngine, UdpTransportTarget, is_v7, host, 2.0, 1)
-    auth = CommunityData(ro_community, mpModel=1)
-
+    """Точковий GET-запит тільки для однієї ONU з конкретного OLT."""
     if_idx = onu_cfg["if_index"]
     bind_idx = onu_cfg["bind_index"]
     uni_ports = onu_cfg.get("uni_ports", [1])
 
     oids = [
-        ObjectType(ObjectIdentity(f"{OID_ONU_STATUS}.{bind_idx}")),
-        ObjectType(ObjectIdentity(f"{OID_ONU_DEREG_REASON}.{bind_idx}")),
-        ObjectType(ObjectIdentity(f"{OID_ONU_RX_POWER}.{if_idx}")),
+        (f"{OID_ONU_STATUS}.{bind_idx}", b"\x05\x00"),
+        (f"{OID_ONU_DEREG_REASON}.{bind_idx}", b"\x05\x00"),
+        (f"{OID_ONU_RX_POWER}.{if_idx}", b"\x05\x00"),
     ]
     for port in uni_ports:
-        oids.append(ObjectType(ObjectIdentity(f"{OID_ONU_UNI_ADMIN}.{if_idx}.{port}")))
+        oids.append((f"{OID_ONU_UNI_ADMIN}.{if_idx}.{port}", b"\x05\x00"))
 
-    errorIndication, errorStatus, _, varBinds = await get_cmd(engine, auth, target, ContextData(), *oids)
-
-    if errorIndication or errorStatus:
+    res = await _snmp_request(host, ro_community, 0xA0, oids, timeout=2.0, retries=1)
+    if not res or len(res) < 3:
         return {"online": False, "dereg_reason": 255, "rx_power": None, "lan_ports": {}}
 
-    def safe_int(val):
-        try:
-            return int(val)
-        except Exception:
-            return None
+    def parse_int(item) -> int | None:
+        _, tag, data = item
+        if tag == 0x02 and data:
+            return int.from_bytes(data, "big", signed=True)
+        return None
 
-    status_val = safe_int(varBinds[0][1])
-    reason_val = safe_int(varBinds[1][1])
-    rx_raw = safe_int(varBinds[2][1])
+    status_val = parse_int(res[0])
+    reason_val = parse_int(res[1])
+    rx_raw = parse_int(res[2])
 
     lan_states = {}
     for idx, port in enumerate(uni_ports):
-        val = safe_int(varBinds[3 + idx][1])
-        lan_states[port] = (val == 1) if val is not None else None
+        if 3 + idx < len(res):
+            val = parse_int(res[3 + idx])
+            lan_states[port] = (val == 1) if val is not None else None
 
     is_online = status_val == 1
     rx_dbm = round(rx_raw / 10.0, 1) if (is_online and rx_raw is not None and rx_raw != 0) else None
@@ -226,25 +273,17 @@ async def poll_onu_data(host: str, ro_community: str, onu_cfg: dict) -> dict:
 
 
 async def set_onu_lan_state(host: str, rw_community: str, if_index: str, port_num: int, enable: bool) -> bool:
-    is_v7, api = _get_snmp_api()
-    CommunityData, ContextData, Integer, ObjectIdentity, ObjectType, SnmpEngine, UdpTransportTarget, _, _, set_cmd = api
-
-    engine, target = await _create_engine_and_target(SnmpEngine, UdpTransportTarget, is_v7, host, 3.0, 1)
-    auth = CommunityData(rw_community, mpModel=1)
-
-    val = Integer(1 if enable else 2)
-    oid = ObjectType(ObjectIdentity(f"{OID_ONU_UNI_ADMIN}.{if_index}.{port_num}"), val)
-    errorIndication, errorStatus, _, _ = await set_cmd(engine, auth, target, ContextData(), oid)
-    return not (errorIndication or errorStatus)
+    """Вмикає (1) або вимикає (2) вказаний LAN-порт (UNI) на ONU."""
+    val_encoded = _ber_int(1 if enable else 2)
+    res = await _snmp_request(
+        host, rw_community, 0xA3, [(f"{OID_ONU_UNI_ADMIN}.{if_index}.{port_num}", val_encoded)], timeout=3.0, retries=1
+    )
+    return res is not None
 
 
 async def reboot_onu(host: str, rw_community: str, if_index: str) -> bool:
-    is_v7, api = _get_snmp_api()
-    CommunityData, ContextData, Integer, ObjectIdentity, ObjectType, SnmpEngine, UdpTransportTarget, _, _, set_cmd = api
-
-    engine, target = await _create_engine_and_target(SnmpEngine, UdpTransportTarget, is_v7, host, 3.0, 1)
-    auth = CommunityData(rw_community, mpModel=1)
-
-    oid = ObjectType(ObjectIdentity(f"{OID_ONU_REBOOT}.{if_index}"), Integer(1))
-    errorIndication, errorStatus, _, _ = await set_cmd(engine, auth, target, ContextData(), oid)
-    return not (errorIndication or errorStatus)
+    """Відправляє команду перезавантаження (1) на вказану ONU."""
+    res = await _snmp_request(
+        host, rw_community, 0xA3, [(f"{OID_ONU_REBOOT}.{if_index}", _ber_int(1))], timeout=3.0, retries=1
+    )
+    return res is not None

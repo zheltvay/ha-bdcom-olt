@@ -217,12 +217,14 @@ async def find_onu_indices(
 
     if_index = None
     if olt_type == OLT_TYPE_GPON:
-        for col in ("4", "3"):
+        for col in ("5", "4", "3", "6", "7", "8", "76"):
             rows = await _snmp_walk(host, ro_community, f"{base}.10.1.1.{col}")
+            _LOGGER.warning("BDCOM GPON %s walk .10.1.1.%s -> %d rows", host, col, len(rows))
             for oid, _, raw_bytes in rows:
-                sn_ascii = _decode_gpon_sn(raw_bytes)
+                sn_decoded = _decode_gpon_sn(raw_bytes)
                 sn_hex = raw_bytes.hex().upper()
-                if norm_id in (sn_ascii, sn_hex):
+                sn_raw_clean = re.sub(r"[^0-9a-zA-Z]", "", raw_bytes.decode("ascii", errors="ignore")).upper()
+                if norm_id in (sn_decoded, sn_hex, sn_raw_clean):
                     if_index = oid.split(".")[-1]
                     break
             if if_index:

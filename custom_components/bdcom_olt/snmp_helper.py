@@ -4,7 +4,9 @@ import random
 import re
 from .const import (
     OID_ONU_DEREG_REASON,
+    OID_ONU_IF_STATUS,
     OID_ONU_MAC_TABLE,
+    OID_ONU_MAC_TABLE_ALT,
     OID_ONU_REBOOT,
     OID_ONU_RX_POWER,
     OID_ONU_STATUS,
@@ -191,35 +193,41 @@ async def test_olt_connection(host: str, ro_community: str) -> bool:
 async def find_onu_indices(
     host: str, ro_community: str, target_mac: str, forced_ports: int = 0
 ) -> dict | None:
-    """Шукає ONU по MAC, знаходить індекси та визначає кількість LAN-портів (1-4)."""
+    """Шукає ONU по MAC у таблицях P3310B/C/D, знаходить індекси та порти LAN."""
     norm_mac = normalize_mac(target_mac)
     dec_mac_suffix = mac_to_decimal_oid(norm_mac)
 
     if_index = None
-    for oid, _, raw_bytes in await _snmp_walk(host, ro_community, OID_ONU_MAC_TABLE):
-        found_mac = None
-        if len(raw_bytes) == 6:
-            found_mac = ":".join(f"{b:02x}" for b in raw_bytes)
-        else:
-            try:
-                found_mac = normalize_mac(raw_bytes.decode("ascii", errors="ignore"))
-            except ValueError:
-                pass
-        if found_mac == norm_mac:
-            if_index = oid.split(".")[-1]
+    for table_oid in (OID_ONU_MAC_TABLE_ALT, OID_ONU_MAC_TABLE):
+        rows = await _snmp_walk(host, ro_community, table_oid)
+        _LOGGER.warning("BDCOM %s walk %s -> %d rows", host, table_oid, len(rows))
+        for oid, _, raw_bytes in rows:
+            found_mac = None
+            if len(raw_bytes) == 6:
+                found_mac = ":".join(f"{b:02x}" for b in raw_bytes)
+            else:
+                try:
+                    found_mac = normalize_mac(raw_bytes.decode("ascii", errors="ignore"))
+                except ValueError:
+                    pass
+            if found_mac == norm_mac:
+                if_index = oid.split(".")[-1]
+                break
+        if if_index:
             break
 
     if not if_index:
+        _LOGGER.warning("BDCOM %s: MAC %s not found in ONU tables", host, norm_mac)
         return None
 
     bind_index = None
-    for oid, _, _ in await _snmp_walk(host, ro_community, OID_ONU_STATUS):
-        if oid.endswith(f".{dec_mac_suffix}"):
-            bind_index = oid.replace(f"{OID_ONU_STATUS}.", "")
+    for status_table in (OID_ONU_STATUS, OID_ONU_DEREG_REASON):
+        for oid, _, _ in await _snmp_walk(host, ro_community, status_table):
+            if oid.endswith(f".{dec_mac_suffix}"):
+                bind_index = oid.replace(f"{status_table}.", "")
+                break
+        if bind_index:
             break
-
-    if not bind_index:
-        return None
 
     if forced_ports > 0:
         uni_ports = list(range(1, forced_ports + 1))
@@ -240,15 +248,21 @@ async def poll_onu_data(host: str, ro_community: str, onu_cfg: dict) -> dict:
     uni_ports = onu_cfg.get("uni_ports", [1])
 
     oids = [
-        (f"{OID_ONU_STATUS}.{bind_idx}", b"\x05\x00"),
-        (f"{OID_ONU_DEREG_REASON}.{bind_idx}", b"\x05\x00"),
+        (f"{OID_ONU_IF_STATUS}.{if_idx}", b"\x05\x00"),
         (f"{OID_ONU_RX_POWER}.{if_idx}", b"\x05\x00"),
     ]
+    if bind_idx:
+        oids.append((f"{OID_ONU_STATUS}.{bind_idx}", b"\x05\x00"))
+        oids.append((f"{OID_ONU_DEREG_REASON}.{bind_idx}", b"\x05\x00"))
+    else:
+        oids.append((f"{OID_ONU_IF_STATUS}.{if_idx}", b"\x05\x00"))
+        oids.append((f"{OID_ONU_IF_STATUS}.{if_idx}", b"\x05\x00"))
+
     for port in uni_ports:
         oids.append((f"{OID_ONU_UNI_ADMIN}.{if_idx}.{port}", b"\x05\x00"))
 
     res = await _snmp_request(host, ro_community, 0xA0, oids, timeout=2.0, retries=1)
-    if not res or len(res) < 3:
+    if not res or len(res) < 4:
         return {"online": False, "dereg_reason": 255, "rx_power": None, "lan_ports": {}}
 
     def parse_int(item) -> int | None:
@@ -257,17 +271,18 @@ async def poll_onu_data(host: str, ro_community: str, onu_cfg: dict) -> dict:
             return int.from_bytes(data, "big", signed=True)
         return None
 
-    status_val = parse_int(res[0])
-    reason_val = parse_int(res[1])
-    rx_raw = parse_int(res[2])
+    if_status_val = parse_int(res[0])
+    rx_raw = parse_int(res[1])
+    llid_status_val = parse_int(res[2]) if bind_idx else None
+    reason_val = parse_int(res[3]) if bind_idx else 255
 
     lan_states = {}
     for idx, port in enumerate(uni_ports):
-        if 3 + idx < len(res):
-            val = parse_int(res[3 + idx])
+        if 4 + idx < len(res):
+            val = parse_int(res[4 + idx])
             lan_states[port] = (val == 1) if val is not None else None
 
-    is_online = status_val == 1
+    is_online = (llid_status_val == 1) or (if_status_val == 3)
     rx_dbm = round(rx_raw / 10.0, 1) if (is_online and rx_raw is not None and rx_raw != 0) else None
 
     return {

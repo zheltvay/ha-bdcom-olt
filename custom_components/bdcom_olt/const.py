@@ -13,8 +13,10 @@ CONF_PORT_COUNT = "port_count"
 
 DEFAULT_SCAN_INTERVAL = 30
 
-# BDCOM EPON OIDs
-OID_ONU_MAC_TABLE = "1.3.6.1.4.1.3320.101.10.1.1.3"       # onuID (MAC) -> ifIndex
+# BDCOM EPON OIDs (P3310B / P3310C / P3310D / P3600)
+OID_ONU_MAC_TABLE = "1.3.6.1.4.1.3320.101.10.1.1.3"       # onuID (MAC) -> ifIndex (P3310B/C)
+OID_ONU_MAC_TABLE_ALT = "1.3.6.1.4.1.3320.101.10.1.1.76"  # onuMacAddr -> ifIndex (P3310D / новіші прошивки)
+OID_ONU_IF_STATUS = "1.3.6.1.4.1.3320.101.10.1.1.26"      # onuStatus.<ifIndex> (3 = authenticated/online)
 OID_ONU_REBOOT = "1.3.6.1.4.1.3320.101.10.1.1.29"         # onuReboot.<ifIndex> (1 = reboot)
 OID_ONU_RX_POWER = "1.3.6.1.4.1.3320.101.10.5.1.5"        # opModuleRxPower.<ifIndex> (0.1 dBm)
 OID_ONU_STATUS = "1.3.6.1.4.1.3320.101.11.4.1.5"          # llidOnlineInfoStatus.<port_idx>.<dec_mac>

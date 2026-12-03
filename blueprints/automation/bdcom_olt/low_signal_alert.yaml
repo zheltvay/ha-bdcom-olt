@@ -13,11 +13,22 @@ blueprint:
           multiple: true
           domain: binary_sensor
           device_class: problem
-    notify_target:
-      name: Отримувач сповіщення (Телефон / Telegram)
-      description: Сервіс сповіщення (наприклад, notify.mobile_app_iphone або notify.telegram)
+    notify_action:
+      name: Дія сповіщення (Телефон / Telegram / Група)
+      description: >
+        Оберіть сервіс сповіщення через конструктор дій.
+        У полях «Заголовок» та «Повідомлення» вкажіть:
+        title: "{{ alert_title }}" та message: "{{ alert_message }}"
       selector:
-        text:
+        action: {}
+
+variables:
+  alert_title: "⚠️ Слабкий сигнал ONU: {{ device_attr(trigger.entity_id, 'name') }}"
+  alert_message: >
+    На абонентському терміналі {{ device_attr(trigger.entity_id, 'name') }}
+    зафіксовано слабкий оптичний сигнал:
+    {{ state_attr(trigger.entity_id, 'rx_power') }} dBm
+    (встановлений поріг: {{ state_attr(trigger.entity_id, 'threshold') }} dBm).
 
 trigger:
   - platform: state
@@ -25,12 +36,4 @@ trigger:
     from: "off"
     to: "on"
 
-action:
-  - service: !input notify_target
-    data:
-      title: "⚠️ Слабкий сигнал ONU: {{ device_attr(trigger.entity_id, 'name') }}"
-      message: >
-        На абонентському терміналі {{ device_attr(trigger.entity_id, 'name') }}
-        зафіксовано слабкий оптичний сигнал:
-        {{ state_attr(trigger.entity_id, 'rx_power') }} dBm
-        (встановлений поріг: {{ state_attr(trigger.entity_id, 'threshold') }} dBm).
+action: !input notify_action

@@ -1,8 +1,12 @@
 {
   "domain": "bdcom_olt",
-  "name": "BDCOM OLT Monitor",
-  "categories": ["computers_network.routers_network"],
-  "codeowners": ["@zheltvay"],
+  "name": "OLT - ONU Monitor (bdcom)",
+  "categories": [
+    "computers_network.routers_network"
+  ],
+  "codeowners": [
+    "@zheltvay"
+  ],
   "config_flow": true,
   "documentation": "https://github.com",
   "integration_type": "hub",

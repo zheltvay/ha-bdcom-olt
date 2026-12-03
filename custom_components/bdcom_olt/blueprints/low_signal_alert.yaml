@@ -1,0 +1,39 @@
+blueprint:
+  name: BDCOM OLT - Сповіщення про слабкий оптичний сигнал ONU
+  description: >
+    Автоматично надсилає сповіщення на телефон або в месенджер, коли сенсор
+    «Слабкий оптичний сигнал» на обраних ONU переходить у стан «Проблема».
+  domain: automation
+  input:
+    low_signal_sensors:
+      name: Сенсори слабкого сигналу ONU
+      description: Оберіть один або кілька сенсорів «Слабкий оптичний сигнал»
+      selector:
+        entity:
+          multiple: true
+          domain: binary_sensor
+          device_class: problem
+    notify_action:
+      name: Дія сповіщення (Телефон / Telegram / Група)
+      description: >
+        Оберіть сервіс сповіщення через конструктор дій.
+        У полях «Заголовок» та «Повідомлення» вкажіть:
+        title: "{{ alert_title }}" та message: "{{ alert_message }}"
+      selector:
+        action: {}
+
+variables:
+  alert_title: "⚠️ Слабкий сигнал ONU: {{ device_attr(trigger.entity_id, 'name') }}"
+  alert_message: >
+    На абонентському терміналі {{ device_attr(trigger.entity_id, 'name') }}
+    зафіксовано слабкий оптичний сигнал:
+    {{ state_attr(trigger.entity_id, 'rx_power') }} dBm
+    (встановлений поріг: {{ state_attr(trigger.entity_id, 'threshold') }} dBm).
+
+trigger:
+  - platform: state
+    entity_id: !input low_signal_sensors
+    from: "off"
+    to: "on"
+
+action: !input notify_action

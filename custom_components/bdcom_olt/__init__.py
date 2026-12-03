@@ -186,7 +186,19 @@ class BdcomOltManager:
                 cfg["unsub"] = None
 
 
+import shutil
+
+def _install_blueprint(config_dir: str) -> None:
+    src = Path(__file__).parent / "blueprints" / "low_signal_alert.yaml"
+    dst_dir = Path(config_dir) / "blueprints" / "automation" / "bdcom_olt"
+    dst = dst_dir / "low_signal_alert.yaml"
+    if src.exists():
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    await hass.async_add_executor_job(_install_blueprint, hass.config.config_dir)
     manager = BdcomOltManager(hass, entry)
 
     manifest_path = Path(__file__).parent / "manifest.json"

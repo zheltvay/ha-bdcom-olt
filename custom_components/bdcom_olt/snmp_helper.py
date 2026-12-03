@@ -361,7 +361,7 @@ async def poll_onu_data(
     host: str, ro_community: str, onu_cfg: dict, default_olt_type: str = OLT_TYPE_EPON, port: int = 161
 ) -> dict:
     if_index = onu_cfg["if_index"]
-    rx_suffix = onu_cfg["rx_suffix"]
+    rx_suffix = onu_cfg.get("rx_suffix") or onu_cfg.get("status_suffix") or f"{if_index}.1"
     uni_ports = onu_cfg.get("uni_ports", [1])
     olt_type = onu_cfg.get("olt_type", default_olt_type)
 

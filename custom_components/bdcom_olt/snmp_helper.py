@@ -188,19 +188,15 @@ def _decode_gpon_sn(raw_bytes: bytes) -> str:
 
 
 async def detect_olt_info(host: str, ro_community: str) -> dict | None:
-    """Перевіряє SNMP та автоматично визначає модель (P3310B/C/D, P3608B, GP3600-08) і тип."""
     res = await _snmp_request(host, ro_community, 0xA0, [("1.3.6.1.2.1.1.1.0", b"\x05\x00")], timeout=2.5, retries=1)
     if not res:
         _LOGGER.warning("BDCOM OLT %s: no SNMP v2c response", host)
         return None
-
     _, tag, data = res[0]
     sys_descr = data.decode("ascii", errors="ignore") if tag == 0x04 else ""
     model_match = re.search(r"BDCOM(?:\(tm\))?\s+([A-Z0-9\-]+)", sys_descr, re.IGNORECASE)
     model = model_match.group(1).upper() if model_match else "OLT"
     olt_type = OLT_TYPE_GPON if model.startswith("GP") else OLT_TYPE_EPON
-
-    _LOGGER.info("Detected BDCOM %s (%s) at %s", model, olt_type.upper(), host)
     return {"model": model, "olt_type": olt_type, "sys_descr": sys_descr}
 
 
@@ -212,29 +208,44 @@ async def find_onu_indices(
     olt_type: str = OLT_TYPE_EPON,
     olt_model: str = "",
 ) -> dict | None:
-    base = GPON_BASE if olt_type == OLT_TYPE_GPON else EPON_BASE
     norm_id = normalize_onu_id(target_id, olt_type)
-
     if_index = None
+    bind_index = None
+
     if olt_type == OLT_TYPE_GPON:
-        for col in ("5", "4", "3", "6", "7", "8", "76"):
-            rows = await _snmp_walk(host, ro_community, f"{base}.10.1.1.{col}")
-            _LOGGER.warning("BDCOM GPON %s walk .10.1.1.%s -> %d rows", host, col, len(rows))
-            for oid, _, raw_bytes in rows:
-                sn_decoded = _decode_gpon_sn(raw_bytes)
-                sn_hex = raw_bytes.hex().upper()
-                sn_raw_clean = re.sub(r"[^0-9a-zA-Z]", "", raw_bytes.decode("ascii", errors="ignore")).upper()
-                if norm_id in (sn_decoded, sn_hex, sn_raw_clean):
-                    if_index = oid.split(".")[-1]
-                    break
-            if if_index:
+        for oid, _, raw_bytes in await _snmp_walk(host, ro_community, f"{GPON_BASE}.3.1.1.4"):
+            sn_clean = _decode_gpon_sn(raw_bytes)
+            sn_hex = raw_bytes.hex().upper()
+            if norm_id in (sn_clean, sn_hex):
+                if_index = oid.split(".")[-1]
                 break
+
+        if not if_index:
+            for oid, _, raw_bytes in await _snmp_walk(host, ro_community, f"{GPON_BASE}.2.6.1.3"):
+                if norm_id == _decode_gpon_sn(raw_bytes):
+                    suffix = oid.replace(f"{GPON_BASE}.2.6.1.3.", "")
+                    idx_res = await _snmp_request(
+                        host, ro_community, 0xA0, [(f"{GPON_BASE}.2.6.1.6.{suffix}", b"\x05\x00")]
+                    )
+                    if idx_res and idx_res[0][1] == 0x02:
+                        if_index = str(int.from_bytes(idx_res[0][2], "big", signed=True))
+                    break
+
+        if not if_index:
+            return None
+
+        if forced_ports > 0:
+            uni_ports = list(range(1, forced_ports + 1))
+        else:
+            uni_ports = []
+            for oid, _, _ in await _snmp_walk(host, ro_community, f"{GPON_BASE}.4.1.1.7.{if_index}"):
+                uni_ports.append(int(oid.split(".")[-1]))
+            if not uni_ports:
+                uni_ports = [1]
     else:
-        # Для P3310B спершу перевіряємо .3, для нових (P3310C/D, P3608B) — спершу .76
         cols = ("3", "76") if "P3310B" in olt_model.upper() else ("76", "3")
         for col in cols:
-            rows = await _snmp_walk(host, ro_community, f"{base}.10.1.1.{col}")
-            for oid, _, raw_bytes in rows:
+            for oid, _, raw_bytes in await _snmp_walk(host, ro_community, f"{EPON_BASE}.10.1.1.{col}"):
                 found_mac = None
                 if len(raw_bytes) == 6:
                     found_mac = ":".join(f"{b:02x}" for b in raw_bytes)
@@ -249,28 +260,26 @@ async def find_onu_indices(
             if if_index:
                 break
 
-    if not if_index:
-        return None
+        if not if_index:
+            return None
 
-    bind_index = None
-    if olt_type != OLT_TYPE_GPON:
         dec_mac_suffix = mac_to_decimal_oid(norm_id)
         for status_col in ("4.1.5", "1.1.11"):
-            for oid, _, _ in await _snmp_walk(host, ro_community, f"{base}.11.{status_col}"):
+            for oid, _, _ in await _snmp_walk(host, ro_community, f"{EPON_BASE}.11.{status_col}"):
                 if oid.endswith(f".{dec_mac_suffix}"):
-                    bind_index = oid.replace(f"{base}.11.{status_col}.", "")
+                    bind_index = oid.replace(f"{EPON_BASE}.11.{status_col}.", "")
                     break
             if bind_index:
                 break
 
-    if forced_ports > 0:
-        uni_ports = list(range(1, forced_ports + 1))
-    else:
-        uni_ports = []
-        for oid, _, _ in await _snmp_walk(host, ro_community, f"{base}.12.1.1.7.{if_index}"):
-            uni_ports.append(int(oid.split(".")[-1]))
-        if not uni_ports:
-            uni_ports = [1]
+        if forced_ports > 0:
+            uni_ports = list(range(1, forced_ports + 1))
+        else:
+            uni_ports = []
+            for oid, _, _ in await _snmp_walk(host, ro_community, f"{EPON_BASE}.12.1.1.7.{if_index}"):
+                uni_ports.append(int(oid.split(".")[-1]))
+            if not uni_ports:
+                uni_ports = [1]
 
     return {
         "mac": norm_id,
@@ -299,37 +308,77 @@ def _parse_dereg_time(item) -> str:
 
 async def poll_onu_data(host: str, ro_community: str, onu_cfg: dict, default_olt_type: str = OLT_TYPE_EPON) -> dict:
     olt_type = onu_cfg.get("olt_type", default_olt_type)
-    base = GPON_BASE if olt_type == OLT_TYPE_GPON else EPON_BASE
     if_idx = onu_cfg["if_index"]
     bind_idx = onu_cfg.get("bind_index")
     uni_ports = onu_cfg.get("uni_ports", [1])
-
-    oids = [
-        (f"{base}.10.1.1.26.{if_idx}", b"\x05\x00"),
-        (f"{base}.10.5.1.5.{if_idx}", b"\x05\x00"),
-    ]
-    if bind_idx:
-        oids.append((f"{base}.11.4.1.5.{bind_idx}", b"\x05\x00"))
-        oids.append((f"{base}.11.1.1.11.{bind_idx}", b"\x05\x00"))
-        oids.append((f"{base}.11.1.1.10.{bind_idx}", b"\x05\x00"))
-    else:
-        oids.append((f"{base}.10.1.1.26.{if_idx}", b"\x05\x00"))
-        oids.append((f"{base}.11.1.1.11.{if_idx}", b"\x05\x00"))
-        oids.append((f"{base}.11.1.1.10.{if_idx}", b"\x05\x00"))
-
-    for port in uni_ports:
-        oids.append((f"{base}.12.1.1.7.{if_idx}.{port}", b"\x05\x00"))
-        oids.append((f"{base}.12.1.1.8.{if_idx}.{port}", b"\x05\x00"))
-
-    res = await _snmp_request(host, ro_community, 0xA0, oids, timeout=2.0, retries=1)
-    if not res or len(res) < 5:
-        return {"online": False, "dereg_reason": 255, "dereg_time": "Немає даних", "rx_power": None, "lan_ports": {}, "lan_links": {}}
 
     def parse_int(item) -> int | None:
         _, tag, data = item
         if tag == 0x02 and data:
             return int.from_bytes(data, "big", signed=True)
         return None
+
+    if olt_type == OLT_TYPE_GPON:
+        oids = [
+            (f"{GPON_BASE}.3.1.1.21.{if_idx}", b"\x05\x00"),
+            (f"{GPON_BASE}.3.4.1.2.{if_idx}", b"\x05\x00"),
+            (f"{GPON_BASE}.3.1.1.25.{if_idx}", b"\x05\x00"),
+            (f"{GPON_BASE}.3.1.1.47.{if_idx}", b"\x05\x00"),
+        ]
+        for port in uni_ports:
+            oids.append((f"{GPON_BASE}.4.1.1.7.{if_idx}.{port}", b"\x05\x00"))
+            oids.append((f"{GPON_BASE}.4.1.1.8.{if_idx}.{port}", b"\x05\x00"))
+
+        res = await _snmp_request(host, ro_community, 0xA0, oids, timeout=2.0, retries=1)
+        if not res or len(res) < 4:
+            return {"online": False, "dereg_reason": 255, "dereg_time": "Немає даних", "rx_power": None, "lan_ports": {}, "lan_links": {}}
+
+        is_online = parse_int(res[0]) == 1
+        rx_raw = parse_int(res[1])
+        reason_val = parse_int(res[2])
+        dereg_time_str = _parse_dereg_time(res[3])
+
+        lan_states = {}
+        lan_links = {}
+        for idx, port in enumerate(uni_ports):
+            base_pos = 4 + idx * 2
+            if base_pos < len(res):
+                adm_val = parse_int(res[base_pos])
+                lan_states[port] = (adm_val == 1) if adm_val is not None else None
+            if base_pos + 1 < len(res):
+                oper_val = parse_int(res[base_pos + 1])
+                lan_links[port] = (is_online and oper_val == 1) if oper_val is not None else False
+
+        rx_dbm = round(rx_raw / 10.0, 1) if (is_online and rx_raw is not None and rx_raw != 0) else None
+        return {
+            "online": is_online,
+            "dereg_reason": reason_val if reason_val is not None else 255,
+            "dereg_time": dereg_time_str,
+            "rx_power": rx_dbm,
+            "lan_ports": lan_states,
+            "lan_links": lan_links,
+        }
+
+    oids = [
+        (f"{EPON_BASE}.10.1.1.26.{if_idx}", b"\x05\x00"),
+        (f"{EPON_BASE}.10.5.1.5.{if_idx}", b"\x05\x00"),
+    ]
+    if bind_idx:
+        oids.append((f"{EPON_BASE}.11.4.1.5.{bind_idx}", b"\x05\x00"))
+        oids.append((f"{EPON_BASE}.11.1.1.11.{bind_idx}", b"\x05\x00"))
+        oids.append((f"{EPON_BASE}.11.1.1.10.{bind_idx}", b"\x05\x00"))
+    else:
+        oids.append((f"{EPON_BASE}.10.1.1.26.{if_idx}", b"\x05\x00"))
+        oids.append((f"{EPON_BASE}.11.1.1.11.{if_idx}", b"\x05\x00"))
+        oids.append((f"{EPON_BASE}.11.1.1.10.{if_idx}", b"\x05\x00"))
+
+    for port in uni_ports:
+        oids.append((f"{EPON_BASE}.12.1.1.7.{if_idx}.{port}", b"\x05\x00"))
+        oids.append((f"{EPON_BASE}.12.1.1.8.{if_idx}.{port}", b"\x05\x00"))
+
+    res = await _snmp_request(host, ro_community, 0xA0, oids, timeout=2.0, retries=1)
+    if not res or len(res) < 5:
+        return {"online": False, "dereg_reason": 255, "dereg_time": "Немає даних", "rx_power": None, "lan_ports": {}, "lan_links": {}}
 
     if_status_val = parse_int(res[0])
     rx_raw = parse_int(res[1])
@@ -365,16 +414,20 @@ async def poll_onu_data(host: str, ro_community: str, onu_cfg: dict, default_olt
 async def set_onu_lan_state(
     host: str, rw_community: str, if_index: str, port_num: int, enable: bool, olt_type: str = OLT_TYPE_EPON
 ) -> bool:
-    base = GPON_BASE if olt_type == OLT_TYPE_GPON else EPON_BASE
-    res = await _snmp_request(
-        host, rw_community, 0xA3, [(f"{base}.12.1.1.7.{if_index}.{port_num}", _ber_int(1 if enable else 2))], timeout=3.0, retries=1
+    oid = (
+        f"{GPON_BASE}.4.1.1.7.{if_index}.{port_num}"
+        if olt_type == OLT_TYPE_GPON
+        else f"{EPON_BASE}.12.1.1.7.{if_index}.{port_num}"
     )
+    res = await _snmp_request(host, rw_community, 0xA3, [(oid, _ber_int(1 if enable else 2))], timeout=3.0, retries=1)
     return res is not None
 
 
 async def reboot_onu(host: str, rw_community: str, if_index: str, olt_type: str = OLT_TYPE_EPON) -> bool:
-    base = GPON_BASE if olt_type == OLT_TYPE_GPON else EPON_BASE
-    res = await _snmp_request(
-        host, rw_community, 0xA3, [(f"{base}.10.1.1.29.{if_index}", _ber_int(1))], timeout=3.0, retries=1
+    oid = (
+        f"{GPON_BASE}.3.1.1.29.{if_index}"
+        if olt_type == OLT_TYPE_GPON
+        else f"{EPON_BASE}.10.1.1.29.{if_index}"
     )
+    res = await _snmp_request(host, rw_community, 0xA3, [(oid, _ber_int(1))], timeout=3.0, retries=1)
     return res is not None

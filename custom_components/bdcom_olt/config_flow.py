@@ -62,12 +62,11 @@ class BdcomOltConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     @staticmethod
     @callback
     def async_get_options_flow(config_entry):
-        return BdcomOltOptionsFlow(config_entry)
+        return BdcomOltOptionsFlow()
 
 
 class BdcomOltOptionsFlow(config_entries.OptionsFlow):
-    def __init__(self, config_entry):
-        self.config_entry = config_entry
+    def __init__(self):
 
     def _get_effective_settings(self) -> dict:
         return {

@@ -16,7 +16,7 @@ from .const import (
 from .snmp_helper import poll_onu_data
 
 _LOGGER = logging.getLogger(__name__)
-PLATFORMS = ["binary_sensor", "sensor", "switch", "button"]
+PLATFORMS = ["button", "switch", "binary_sensor", "sensor"]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

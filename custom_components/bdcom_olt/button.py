@@ -7,14 +7,15 @@ from .snmp_helper import reboot_onu
 async def async_setup_entry(hass, entry, async_add_entities):
     coordinator = hass.data[DOMAIN][entry.entry_id]
     onus = entry.options.get(CONF_ONUS, [])
-    async_add_entities([BdcomOnuRebootButton(coordinator, entry, onu) for onu in onus])
+    entities = []
+    for onu in onus:
+        entities.append(BdcomOnuRefreshButton(coordinator, entry, onu))
+        entities.append(BdcomOnuRebootButton(coordinator, entry, onu))
+    async_add_entities(entities)
 
 
-class BdcomOnuRebootButton(CoordinatorEntity, ButtonEntity):
+class BdcomBaseButton(CoordinatorEntity, ButtonEntity):
     _attr_has_entity_name = True
-    _attr_name = "Перезавантажити ONU"
-    _attr_device_class = ButtonDeviceClass.RESTART
-    _attr_icon = "mdi:restart"
 
     def __init__(self, coordinator, entry, onu):
         super().__init__(coordinator)
@@ -22,7 +23,6 @@ class BdcomOnuRebootButton(CoordinatorEntity, ButtonEntity):
         self._onu = onu
         self._mac = onu["mac"]
         host = entry.data[CONF_HOST]
-        self._attr_unique_id = f"{self._mac}_reboot"
         self._attr_device_info = {
             "identifiers": {(DOMAIN, self._mac)},
             "via_device": (DOMAIN, f"olt_{host}"),
@@ -30,6 +30,28 @@ class BdcomOnuRebootButton(CoordinatorEntity, ButtonEntity):
             "manufacturer": "BDCOM",
             "model": f"EPON ONU ({self._mac})",
         }
+
+
+class BdcomOnuRefreshButton(BdcomBaseButton):
+    _attr_name = "Оновити дані з ONU"
+    _attr_icon = "mdi:refresh"
+
+    def __init__(self, coordinator, entry, onu):
+        super().__init__(coordinator, entry, onu)
+        self._attr_unique_id = f"{self._mac}_refresh"
+
+    async def async_press(self) -> None:
+        await self.coordinator.async_request_refresh()
+
+
+class BdcomOnuRebootButton(BdcomBaseButton):
+    _attr_name = "Перезавантажити ONU"
+    _attr_device_class = ButtonDeviceClass.RESTART
+    _attr_icon = "mdi:restart"
+
+    def __init__(self, coordinator, entry, onu):
+        super().__init__(coordinator, entry, onu)
+        self._attr_unique_id = f"{self._mac}_reboot"
 
     @property
     def available(self) -> bool:

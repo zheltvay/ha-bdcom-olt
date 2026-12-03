@@ -47,6 +47,7 @@ class BdcomOltManager:
 
         # Налаштування контролю оптичного сигналу на рівні OLT
         self.signal_alert_enabled: bool = False
+        self.ui_notifications_enabled: bool = False
         self.signal_threshold: float = DEFAULT_RX_THRESHOLD
         self._alerted_onus: set[str] = set()
 
@@ -97,7 +98,7 @@ class BdcomOltManager:
             and rx < self.signal_threshold
         )
         notif_id = f"bdcom_low_rx_{mac.replace(':', '').lower()}"
-        if is_low and mac not in self._alerted_onus:
+        if is_low and self.ui_notifications_enabled and mac not in self._alerted_onus:
             self._alerted_onus.add(mac)
             self.hass.async_create_task(
                 self.hass.services.async_call(
@@ -114,7 +115,7 @@ class BdcomOltManager:
                     },
                 )
             )
-        elif not is_low and mac in self._alerted_onus:
+        elif (not is_low or not self.ui_notifications_enabled) and mac in self._alerted_onus:
             self._alerted_onus.discard(mac)
             self.hass.async_create_task(
                 self.hass.services.async_call(
@@ -123,6 +124,14 @@ class BdcomOltManager:
                     {"notification_id": notif_id},
                 )
             )
+
+    def set_ui_notifications_enabled(self, enabled: bool) -> None:
+        self.ui_notifications_enabled = enabled
+        if self.coordinator.data:
+            for onu in self.onus:
+                if onu["mac"] in self.coordinator.data:
+                    self._evaluate_signal_alert(onu, self.coordinator.data[onu["mac"]])
+            self.coordinator.async_set_updated_data(dict(self.coordinator.data))
 
     def set_signal_alert_enabled(self, enabled: bool) -> None:
         self.signal_alert_enabled = enabled

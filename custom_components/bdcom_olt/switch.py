@@ -18,7 +18,7 @@ from .snmp_helper import set_onu_lan_state
 
 async def async_setup_entry(hass, entry, async_add_entities):
     manager = hass.data[DOMAIN][entry.entry_id]
-    entities = [BdcomOltSignalAlertSwitch(manager, entry)]
+    entities = [BdcomOltSignalAlertSwitch(manager, entry), BdcomOltUiNotifySwitch(manager, entry)]
     for onu in entry.options.get(CONF_ONUS, []):
         for port_num in onu.get("uni_ports", [1]):
             entities.append(BdcomOnuLanSwitch(manager, entry, onu, port_num))
@@ -114,3 +114,38 @@ class BdcomOnuLanSwitch(CoordinatorEntity, SwitchEntity):
 
     async def async_turn_off(self, **kwargs):
         await self._set_port(False)
+
+
+class BdcomOltUiNotifySwitch(RestoreEntity, SwitchEntity):
+    _attr_has_entity_name = True
+    _attr_name = "Сповіщення у панелі HA"
+    _attr_icon = "mdi:bell-ring-outline"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, manager, entry):
+        self._manager = manager
+        host = entry.data[CONF_HOST]
+        self._attr_unique_id = f"olt_{host}_ui_notifications"
+        self._attr_is_on = False
+        self._attr_device_info = {
+            "identifiers": {(DOMAIN, f"olt_{host}")},
+            "name": entry.data.get(CONF_OLT_NAME, f"OLT {host}"),
+            "manufacturer": "BDCOM",
+        }
+
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        last_state = await self.async_get_last_state()
+        if last_state and last_state.state == "on":
+            self._attr_is_on = True
+            self._manager.set_ui_notifications_enabled(True)
+
+    async def async_turn_on(self, **kwargs):
+        self._attr_is_on = True
+        self._manager.set_ui_notifications_enabled(True)
+        self.async_write_ha_state()
+
+    async def async_turn_off(self, **kwargs):
+        self._attr_is_on = False
+        self._manager.set_ui_notifications_enabled(False)
+        self.async_write_ha_state()

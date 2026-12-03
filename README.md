@@ -43,10 +43,10 @@
 
 | Серія / Модель OLT | Платформа | Ідентифікатор ONU | Статус перевірки |
 | :--- | :--- | :--- | :--- |
-| **BDCOM GP3600-08 / GP3600-16** | **GPON** (`3320.10`) | Серійний номер (`BDCM:XXXXXXXX`) | ✅ Перевірено (SN, Rx, UNI Link/Admin, Reboot) |
+| **BDCOM GP3600-08 / GP3600-08B / GP3600-16** | **GPON** (`3320.10`) | Серійний номер (`BDCM:XXXXXXXX`) | ✅ Перевірено (SN, Rx, UNI Link/Admin, Reboot) |
 | **BDCOM P3310D** | **EPON** (`3320.101`) | MAC-адреса (`xx:xx:xx:xx:xx:xx`) | ✅ Перевірено (MAC, Rx, Dereg, UNI Link/Admin, Reboot) |
-| **BDCOM P3310B / P3310C** | **EPON** (`3320.101`) | MAC-адреса (`xx:xx:xx:xx:xx:xx`) | ✅ Підтримується (автовибір колонки `.3` / `.76`) |
-| **BDCOM P3608B / P3616** | **EPON** (`3320.101`) | MAC-адреса (`xx:xx:xx:xx:xx:xx`) | ✅ Підтримується |
+| **BDCOM P3310B / P3310C** | **EPON** (`3320.101`) | MAC-адреса (`xx:xx:xx:xx:xx:xx`) | ✅ Перевірено (MAC, Rx, Dereg, UNI Link/Admin, Reboot) |
+| **BDCOM P3608B / P3616** | **EPON** (`3320.101`) | MAC-адреса (`xx:xx:xx:xx:xx:xx`) | ✅ Перевірено (MAC, Rx, Dereg, UNI Link/Admin, Reboot) |
 
 ---
 

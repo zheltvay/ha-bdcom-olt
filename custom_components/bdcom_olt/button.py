@@ -1,6 +1,6 @@
 from homeassistant.components.button import ButtonDeviceClass, ButtonEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
-from .const import CONF_HOST, CONF_ONUS, CONF_RW_COMMUNITY, DOMAIN
+from .const import CONF_HOST, CONF_OLT_TYPE, CONF_ONUS, CONF_RW_COMMUNITY, DOMAIN, OLT_TYPE_EPON
 from .snmp_helper import reboot_onu
 
 
@@ -28,7 +28,7 @@ class BdcomBaseButton(CoordinatorEntity, ButtonEntity):
             "via_device": (DOMAIN, f"olt_{host}"),
             "name": onu["name"],
             "manufacturer": "BDCOM",
-            "model": f"EPON ONU ({self._mac})",
+            "model": f"ONU ({self._mac})",
         }
 
 
@@ -59,10 +59,12 @@ class BdcomOnuRebootButton(BdcomBaseButton):
 
     async def async_press(self) -> None:
         rw = self._entry.options.get(CONF_RW_COMMUNITY, self._entry.data[CONF_RW_COMMUNITY])
+        olt_type = self._entry.data.get(CONF_OLT_TYPE, OLT_TYPE_EPON)
         ok = await reboot_onu(
             self._entry.data[CONF_HOST],
             rw,
             self._onu["if_index"],
+            olt_type,
         )
         if ok:
             await self.coordinator.async_request_refresh()

@@ -5,6 +5,7 @@
         "title": "Додати OLT BDCOM",
         "data": {
           "olt_name": "Назва OLT (напр. Вузол Центр)",
+          "olt_type": "Тип платформи OLT",
           "host": "IP-адреса OLT",
           "ro_community": "SNMP Read-Only (RO) Community",
           "rw_community": "SNMP Read-Write (RW) Community",
@@ -32,7 +33,7 @@
       "add_onu": {
         "title": "Додати ONU на {olt} (підключено: {count})",
         "data": {
-          "mac": "MAC-адреса ONU",
+          "mac": "MAC-адреса (EPON) або SN (GPON)",
           "name": "Назва пристрою (абонент / адреса)",
           "port_count": "Кількість LAN-портів ONU"
         }
@@ -53,8 +54,8 @@
       }
     },
     "error": {
-      "invalid_mac": "Невірний формат MAC-адреси",
-      "onu_not_found": "ONU з таким MAC не знайдена на цьому OLT",
+      "invalid_mac": "Невірний формат MAC-адреси або GPON SN",
+      "onu_not_found": "ONU з таким MAC/SN не знайдена на цьому OLT",
       "already_configured": "Ця ONU вже додана на цей OLT",
       "cannot_connect": "Не вдалося підключитися з новими параметрами SNMP"
     },

@@ -7,11 +7,13 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from .const import (
     CONF_HOST,
     CONF_OLT_NAME,
+    CONF_OLT_TYPE,
     CONF_ONUS,
     CONF_RO_COMMUNITY,
     CONF_SCAN_INTERVAL,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    OLT_TYPE_EPON,
 )
 from .snmp_helper import poll_onu_data
 
@@ -22,6 +24,7 @@ PLATFORMS = ["button", "switch", "binary_sensor", "sensor"]
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     host = entry.data[CONF_HOST]
     olt_name = entry.data.get(CONF_OLT_NAME, f"OLT {host}")
+    olt_type = entry.data.get(CONF_OLT_TYPE, OLT_TYPE_EPON)
     ro = entry.options.get(CONF_RO_COMMUNITY, entry.data[CONF_RO_COMMUNITY])
     scan_interval = entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
     onus = entry.options.get(CONF_ONUS, [])
@@ -32,13 +35,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         identifiers={(DOMAIN, f"olt_{host}")},
         name=olt_name,
         manufacturer="BDCOM",
-        model="EPON OLT",
+        model=f"BDCOM {olt_type.upper()} OLT",
     )
 
     async def async_update_data():
         results = {}
         for onu in onus:
-            results[onu["mac"]] = await poll_onu_data(host, ro, onu)
+            results[onu["mac"]] = await poll_onu_data(host, ro, onu, olt_type)
         return results
 
     coordinator = DataUpdateCoordinator(

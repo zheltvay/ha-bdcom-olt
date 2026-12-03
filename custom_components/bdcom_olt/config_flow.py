@@ -7,6 +7,7 @@ from .const import (
     CONF_MAC,
     CONF_NAME,
     CONF_OLT_NAME,
+    CONF_OLT_TYPE,
     CONF_ONUS,
     CONF_PORT_COUNT,
     CONF_RO_COMMUNITY,
@@ -14,8 +15,10 @@ from .const import (
     CONF_SCAN_INTERVAL,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    OLT_TYPE_EPON,
+    OLT_TYPE_GPON,
 )
-from .snmp_helper import find_onu_indices, normalize_mac, test_olt_connection
+from .snmp_helper import find_onu_indices, normalize_onu_id, test_olt_connection
 
 
 class BdcomOltConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -26,6 +29,7 @@ class BdcomOltConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             host = user_input[CONF_HOST].strip()
             ro = user_input[CONF_RO_COMMUNITY].strip()
+            olt_type = user_input[CONF_OLT_TYPE]
             olt_name = user_input.get(CONF_OLT_NAME, "").strip() or f"OLT {host}"
 
             await self.async_set_unique_id(host)
@@ -36,6 +40,7 @@ class BdcomOltConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             else:
                 data = {
                     CONF_OLT_NAME: olt_name,
+                    CONF_OLT_TYPE: olt_type,
                     CONF_HOST: host,
                     CONF_RO_COMMUNITY: ro,
                     CONF_RW_COMMUNITY: user_input[CONF_RW_COMMUNITY].strip(),
@@ -46,9 +51,14 @@ class BdcomOltConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 }
                 return self.async_create_entry(title=olt_name, data=data, options=options)
 
+        olt_types = {
+            OLT_TYPE_EPON: "EPON (P3310B / P3310C / P3310D / P3608B)",
+            OLT_TYPE_GPON: "GPON (GP3600-08 / GP3600-16)",
+        }
         schema = vol.Schema(
             {
                 vol.Optional(CONF_OLT_NAME): str,
+                vol.Required(CONF_OLT_TYPE, default=OLT_TYPE_EPON): vol.In(olt_types),
                 vol.Required(CONF_HOST): str,
                 vol.Required(CONF_RO_COMMUNITY, default="public"): str,
                 vol.Required(CONF_RW_COMMUNITY, default="private"): str,
@@ -71,6 +81,7 @@ class BdcomOltOptionsFlow(config_entries.OptionsFlow):
             CONF_OLT_NAME: self.config_entry.options.get(
                 CONF_OLT_NAME, self.config_entry.data.get(CONF_OLT_NAME, self.config_entry.title)
             ),
+            CONF_OLT_TYPE: self.config_entry.data.get(CONF_OLT_TYPE, OLT_TYPE_EPON),
             CONF_HOST: self.config_entry.data[CONF_HOST],
             CONF_RO_COMMUNITY: self.config_entry.options.get(
                 CONF_RO_COMMUNITY, self.config_entry.data[CONF_RO_COMMUNITY]
@@ -94,24 +105,25 @@ class BdcomOltOptionsFlow(config_entries.OptionsFlow):
         errors = {}
         cfg = self._get_effective_settings()
         current_onus = cfg[CONF_ONUS]
+        olt_type = cfg[CONF_OLT_TYPE]
 
         if user_input is not None:
-            raw_mac = user_input[CONF_MAC]
+            raw_id = user_input[CONF_MAC]
             custom_name = user_input.get(CONF_NAME, "").strip()
             forced_ports = int(user_input.get(CONF_PORT_COUNT, 0))
 
             try:
-                norm_mac = normalize_mac(raw_mac)
-                if any(o["mac"] == norm_mac for o in current_onus):
+                norm_id = normalize_onu_id(raw_id, olt_type)
+                if any(o["mac"] == norm_id for o in current_onus):
                     errors["base"] = "already_configured"
                 else:
                     found = await find_onu_indices(
-                        cfg[CONF_HOST], cfg[CONF_RO_COMMUNITY], norm_mac, forced_ports
+                        cfg[CONF_HOST], cfg[CONF_RO_COMMUNITY], norm_id, forced_ports, olt_type
                     )
                     if not found:
                         errors["base"] = "onu_not_found"
                     else:
-                        found[CONF_NAME] = custom_name or f"ONU {norm_mac[-8:]}"
+                        found[CONF_NAME] = custom_name or f"ONU {norm_id[-8:]}"
                         current_onus.append(found)
                         new_options = dict(self.config_entry.options)
                         new_options[CONF_ONUS] = current_onus
